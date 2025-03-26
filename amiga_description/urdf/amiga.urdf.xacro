@@ -25,16 +25,11 @@
 
     <xacro:robotiq-3f-gripper_articulated prefix="amiga_gripper_"/>
 
-    <!-- <xacro:gripper_camera_mount prefix="amiga_grip_camera_mount_" /> -->
+    <xacro:gripper_camera_mount prefix="amiga_grip_camera_mount_" />
     
-    <!-- <xacro:zed_camera name="zed2" model="zed2" parent="amiga_arm_tool0" gazebo="$(arg gazebo)">
-    <xacro:zed_camera name="zed2" model="zed2" parent="ur10_tool0">
+    <xacro:zed_camera name="zed2" model="zed2" parent="amiga_arm_tool0">
        <origin xyz="0.091 0.088 0.030" rpy="-0.025 -1.315 -2.356"/>
-    </xacro:zed_camera> -->
-
-    <!-- <xacro:zed_camera name="zed2" model="zed2" parent="amiga_arm_flange" gazebo="$(arg gazebo)">
-       <origin xyz="-0.088 -0.030 0.091" rpy="2.8859 -0.0063 -0.7610"/>
-    </xacro:zed_camera> -->
+    </xacro:zed_camera>
 
 
 
@@ -70,11 +65,11 @@
         <child link="amiga_gripper_palm" />
     </joint>
 
-    <!-- <joint name="amig_arm_wrist_3_link-amiga_grip_camera_mount_link" type="fixed">
+    <joint name="amig_arm_wrist_3_link-amiga_grip_camera_mount_link" type="fixed">
         <origin xyz="0 0 0.03" rpy="-1.5705 0 -0.7853" />
         <parent link="amiga_arm_wrist_3_link" />
         <child link="amiga_grip_camera_mount_base_link" />
-    </joint> -->
+    </joint>
 
     <!-- <joint name="l515_gripper_joint" type="fixed"> -->
         <!-- visual with amiga_grip_camera_mount_base_link-->

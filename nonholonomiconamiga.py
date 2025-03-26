@@ -21,7 +21,7 @@ def step_robot(r: rtb.ERobot, Tep):
     et = np.sum(np.abs(eTep[:3, -1]))
 
     # Gain term (lambda) for control minimisation
-    Y = 0.01
+    Y = 0.1
 
     # Quadratic component of objective function
     Q = np.eye(r.n + 6)
