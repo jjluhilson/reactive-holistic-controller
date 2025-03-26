@@ -33,7 +33,7 @@ class AMIGA(Robot):
         print("File path: ", file_path)
         
         links, name, urdf_string, urdf_filepath = self.URDF_read(
-            f"{file_path}/toolbox_testing/amiga_description/urdf/amiga.urdf.xacro"
+            f"{file_path}/amiga_description/urdf/amiga.urdf.xacro"
             # f"{cwd}/amiga_description/urdf/amiga.urdf.xacro"
             # "ur_description/urdf/ur10_joint_limited_robot.urdf.xacro"
         )

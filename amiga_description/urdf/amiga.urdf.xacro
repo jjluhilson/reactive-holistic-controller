@@ -1,0 +1,93 @@
+<?xml version="1.0"?>
+<robot name="amiga" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <xacro:arg name="gazebo"            default="false" />
+
+    <!--Import the base macro -->
+    <xacro:include filename="$(find amiga_description)/urdf/arnie_mobile_base.urdf.xacro" />
+    <!--Import the arm -->
+    <xacro:include filename="$(find amiga_description)/ur_description/urdf/ur10.urdf.xacro" />
+    <!--Import the gripper -->
+    <xacro:include filename="$(find amiga_description)/robotiq_3f_gripper_visualization/cfg/robotiq-3f-gripper_articulated_macro.xacro" />
+    <xacro:include filename="$(find amiga_description)/urdf/inc/robotiq_gripper_gazebo.urdf.xacro" />
+    <!-- Import the camera on the gripper -->
+    <xacro:include filename="$(find amiga_description)/urdf/inc/gripper_camera_mount.urdf.xacro" />
+    <!-- <xacro:include filename="$(find arnie_description)/urdf/inc/l515.urdf.xacro"/> -->
+    <xacro:include filename="$(find amiga_description)/urdf/inc/zed_macro.urdf.xacro"/>
+
+    <!-- <xacro:arnie_mobile_base gazebo="$(arg gazebo)"/> -->
+    <xacro:arnie_mobile_base/>
+
+    <xacro:ur10_robot prefix="amiga_arm_" joint_limited="true" />
+
+    <!-- <xacro:robotiq-3f-gripper_articulated prefix="amiga_gripper_" /> -->
+
+    <!-- <xacro:gripper_camera_mount prefix="amiga_grip_camera_mount_" /> -->
+    
+    <!-- <xacro:zed_camera name="zed2" model="zed2" parent="amiga_arm_tool0" gazebo="$(arg gazebo)">
+    <xacro:zed_camera name="zed2" model="zed2" parent="ur10_tool0">
+       <origin xyz="0.091 0.088 0.030" rpy="-0.025 -1.315 -2.356"/>
+    </xacro:zed_camera> -->
+
+    <!-- <xacro:zed_camera name="zed2" model="zed2" parent="amiga_arm_flange" gazebo="$(arg gazebo)">
+       <origin xyz="-0.088 -0.030 0.091" rpy="2.8859 -0.0063 -0.7610"/>
+    </xacro:zed_camera> -->
+
+
+
+    <link name="base_joint_link0">
+    </link>
+    <joint name="base_arm_joint_revolute" type="revolute">
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <axis xyz="0 0 1" />
+        <parent link="base_link" />
+        <child link="base_joint_link0" />
+        <limit effort="87" lower="-999999" upper="999999" velocity="4.0"/>
+    </joint>
+    <link name="base_joint_link1">
+    </link>
+    <joint name="base_arm_joint_prismatic" type="prismatic">
+        <origin xyz="0 0 0" rpy="0 0 0" />
+        <axis xyz="1 0 0" />
+        <parent link="base_joint_link0" />
+        <child link="base_joint_link1" />
+        <limit effort="87" lower="-999999" upper="999999" velocity="4.0"/>
+    </joint>
+
+    <joint name="base_arm_joint" type="fixed">
+        <origin xyz="0 0 0.3" rpy="0 0 -1.5705" />
+        <axis xyz="0 0 0" />
+        <parent link="base_joint_link1" />
+        <child link="amiga_arm_base_link" />
+    </joint>
+
+    <!-- <joint name="arm_gripper_joint" type="fixed"> 
+        <origin xyz="0.1 0 0" rpy="0 2.3558 -1.5708" />
+        <parent link="amiga_arm_flange" />
+        <child link="amiga_gripper_palm" />
+    </joint> -->
+
+    <!-- <joint name="amig_arm_wrist_3_link-amiga_grip_camera_mount_link" type="fixed">
+        <origin xyz="0 0 0.03" rpy="-1.5705 0 -0.7853" />
+        <parent link="amiga_arm_wrist_3_link" />
+        <child link="amiga_grip_camera_mount_base_link" />
+    </joint> -->
+
+    <!-- <joint name="l515_gripper_joint" type="fixed"> -->
+        <!-- visual with amiga_grip_camera_mount_base_link-->
+        <!-- <origin xyz="0 -0.013 0.146" rpy="0 0.349066 -1.5708"/> -->
+
+        <!-- 220304 -->
+        <!-- <origin xyz="0.139445 0.123489 0.0607699" rpy="0.2472 -1.1802 -2.6403"/> -->
+
+        <!-- 220304v2 -->
+        <!-- <origin xyz="0.1409 0.1037 0.0487" rpy="0.2674 -1.1115 -2.7397"/> -->
+
+         <!-- 220307 -->
+         <!-- <origin xyz="0.1195 0.1129 0.0225" rpy="-0.1991 -1.2091 -2.1717"/> -->
+
+        <!-- <parent link="amiga_arm_tool0" />
+        <child link="l515_grip_link" />
+    </joint> -->
+
+</robot>

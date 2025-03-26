@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<robot name="arnie_mobile_base" xmlns:xacro="http://www.ros.org/wiki/xacro">
+    <xacro:macro name="arnie_mobile_base">
+        <xacro:include filename="$(find amiga_description)/urdf/include/arnie_chassis.xacro"/>
+        <xacro:include filename="$(find amiga_description)/urdf/include/hokuyo.xacro"/>
+        <xacro:include filename="$(find amiga_description)/urdf/include/velodyne.xacro"/>
+
+        <!-- <xacro:arnie_chassis name="arnie_chassis" parent="base_link">
+            <origin xyz="0.45 0.27 0.3" rpy="0.020 0.020 -0.7"/>
+        </xacro:hokuyo> -->
+
+        <xacro:hokuyo name="hokuyo" parent="base_link">
+            <origin xyz="0.324 0.2075 0.198" rpy="0 0 0.33"/>
+        </xacro:hokuyo>
+
+        <xacro:velodyne name="velodyne" parent="base_link">
+            <origin xyz="-0.37136 -0.1865 0.183" rpy="0 0 2.0"/>
+        </xacro:velodyne>
+    </xacro:macro>
+</robot>
