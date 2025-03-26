@@ -1,0 +1,77 @@
+#!/usr/bin/env python
+
+import numpy as np
+from roboticstoolbox.robot.Robot import Robot
+from pathlib import Path
+
+
+class AMIGA(Robot):
+    """
+    Class that imports a UR10 URDF model
+
+    ``UR3()`` is a class which imports a Universal Robotics UR310 robot
+    definition from a URDF file.  The model describes its kinematic and
+    graphical characteristics.
+
+    .. runblock:: pycon
+
+        >>> import roboticstoolbox as rtb
+        >>> robot = rtb.models.URDF.UR10()
+        >>> print(robot)
+
+    Defined joint configurations are:
+
+    - qz, zero joint angle configuration, 'L' shaped configuration
+    - qr, vertical 'READY' configuration
+
+    .. codeauthor:: Jesse Haviland
+    .. sectionauthor:: Peter Corke
+    """
+
+    def __init__(self):
+        file_path = Path().absolute()
+        print("File path: ", file_path)
+        
+        links, name, urdf_string, urdf_filepath = self.URDF_read(
+            f"{file_path}/toolbox_testing/amiga_description/urdf/amiga.urdf.xacro"
+            # f"{cwd}/amiga_description/urdf/amiga.urdf.xacro"
+            # "ur_description/urdf/ur10_joint_limited_robot.urdf.xacro"
+        )
+
+        super().__init__(
+            links,
+            name=name.upper(),
+            manufacturer="PRL",
+            urdf_string=urdf_string,
+            urdf_filepath=urdf_filepath,
+            gripper_links=links[23]
+        )
+        
+        # Transform tool from gripper
+        # self.grippers[0].tool = SE3(0, 0, 0.1034)
+
+
+        # print("Links: ", links)
+        # print("Links shape: ", len(links))
+        
+        # self.qr = np.array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) # ready position
+        # self.qr = np.array([0, 0, 0, 0, 0, 0]) # ready position
+        # self.qr = np.array([0, 0, np.pi, 0, 0, 0, np.pi / 2, 0]) # ready position
+        self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, 0, 0, 0]) # ready position
+        # self.qr = np.zeros()
+        # self.qz = np.zeros(6)
+        self.qz = np.zeros(8)
+        # self.qz = np.zeros(16)
+        
+        self.qdlim = np.array(
+            [4.0, 4.0, 2.1750, 2.1750, 2.1750, 2.1750, 2.6100, 2.6100, 2.6100, 3.0, 3.0]
+        )
+
+        self.addconfiguration("qr", self.qr)
+        self.addconfiguration("qz", self.qz)
+
+
+if __name__ == "__main__":  # pragma nocover
+
+    robot = AMIGA()
+    print(robot)

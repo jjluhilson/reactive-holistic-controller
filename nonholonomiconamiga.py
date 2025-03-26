@@ -1,0 +1,157 @@
+import swift
+import roboticstoolbox as rtb
+import spatialgeometry as sg
+import spatialmath as sm
+import qpsolvers as qp
+import numpy as np
+import math
+
+from amiga import AMIGA
+
+def step_robot(r: rtb.ERobot, Tep):
+
+    wTe = r.fkine(r.q)
+    
+    # print("current pos: ", wTe)
+    # print("target pos: ", Tep)
+
+    eTep = np.linalg.inv(wTe) @ Tep
+
+    # Spatial error
+    et = np.sum(np.abs(eTep[:3, -1]))
+
+    # Gain term (lambda) for control minimisation
+    Y = 0.01
+
+    # Quadratic component of objective function
+    Q = np.eye(r.n + 6)
+
+    # Joint velocity component of Q
+    Q[: r.n, : r.n] *= Y
+    Q[:2, :2] *= 1.0 / et
+
+    # Slack component of Q
+    Q[r.n :, r.n :] = (1.0 / et) * np.eye(6)
+
+    v, _ = rtb.p_servo(wTe, Tep, 1.5)
+
+    v[3:] *= 1.3
+
+    # The equality contraints
+    Aeq = np.c_[r.jacobe(r.q), np.eye(6)]
+    beq = v.reshape((6,))
+
+    # The inequality constraints for joint limit avoidance
+    Ain = np.zeros((r.n + 6, r.n + 6))
+    bin = np.zeros(r.n + 6)
+
+    # The minimum angle (in radians) in which the joint is allowed to approach
+    # to its limit
+    ps = 0.1
+
+    # The influence angle (in radians) in which the velocity damper
+    # becomes active
+    pi = 0.9
+
+    # Form the joint limit velocity damper
+    Ain[: r.n, : r.n], bin[: r.n] = r.joint_velocity_damper(ps, pi, r.n)
+
+    # Linear component of objective function: the manipulability Jacobian
+    c = np.concatenate(
+        (np.zeros(2), -r.jacobm(r.q, start=r.links[17]).reshape((r.n - 2,)), np.zeros(6))
+    )
+
+    # Get base to face end-effector
+    kε = 0.5
+    bTe = r.fkine(r.q, include_base=False).A
+    θε = math.atan2(bTe[1, -1], bTe[0, -1])
+    ε = kε * θε
+    c[0] = -ε
+
+    # The lower and upper bounds on the joint velocity and slack variable
+    lb = -np.r_[r.qdlim[: r.n], 10 * np.ones(6)]
+    ub = np.r_[r.qdlim[: r.n], 10 * np.ones(6)]
+
+    # Solve for the joint velocities dq
+    qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
+    qd = qd[: r.n]
+    
+    # print("qd: ", qd, "\n")
+
+    if et > 0.5:
+        qd *= 0.7 / et
+    else:
+        qd *= 1.4
+    
+    
+    # et = 1
+    # qd = np.zeros(8)
+
+    if et < 0.02:
+        return True, qd
+    else:
+        return False, qd
+
+
+env = swift.Swift()
+env.launch(realtime=True)
+
+ax_goal = sg.Axes(0.1)
+env.add(ax_goal)
+
+# frankie = rtb.models.Frankie()
+# frankie.q = frankie.qr
+# env.add(frankie)
+
+robot = AMIGA()
+robot.q = robot.qr
+env.add(robot)
+
+print(robot)
+
+arrived = False
+dt = 0.025
+
+# Behind
+env.set_camera_pose([-2, 3, 0.7], [-2, 0.0, 0.5])
+wTep = robot.fkine(robot.q) * sm.SE3.Rz(np.pi)
+wTep.A[:3, :3] = np.diag([-1, 1, -1])
+wTep.A[0, -1] -= 4.0
+wTep.A[2, -1] -= 0.25
+ax_goal.T = wTep
+env.step()
+
+# Make the target move, set its velocity
+ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
+
+# print("target:\n", wTep)
+
+while not arrived:
+    arrived, robot.qd = step_robot(robot,ax_goal.T)
+    
+    # print("init: ", wTep.A)
+    # print("updated: ", ax_goal.T, "\n")
+    
+    env.step(dt)
+
+    # Reset bases
+    # base_new = robot.fkine(robot._q)
+    # print("basenew: ", base_new)
+    # robot._T = base_new.A
+    # print("_T: ", robot._T)
+    # print("q before: ", robot.q)
+    # robot.q[:2] = 0
+    # print("q after: ", robot.q)
+    
+    # print("q before: ", robot.q)
+    # Reset bases
+    base_new = robot.fkine(robot._q, end=robot.links[15])
+    robot._T = base_new.A
+    robot.q[:2] = 0
+    # print("q:")
+    # print(robot.fkine(robot._q, end=robot.links[17]))
+    # print("\n")
+    
+    # print("q after: ", robot.q, "\n")
+
+env.hold()
