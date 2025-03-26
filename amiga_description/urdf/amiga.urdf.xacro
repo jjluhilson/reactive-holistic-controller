@@ -6,7 +6,9 @@
     <!--Import the base macro -->
     <xacro:include filename="$(find amiga_description)/urdf/arnie_mobile_base.urdf.xacro" />
     <!--Import the arm -->
-    <xacro:include filename="$(find amiga_description)/ur_description/urdf/ur10.urdf.xacro" />
+    <!-- <xacro:include filename="$(find amiga_description)/ur_description/urdf/ur10.urdf.xacro" /> -->
+    <!-- <xacro:include filename="$(find amiga_description)/../universal_robot/ur_description/urdf/ur10e.xacro" /> -->
+    <xacro:include filename="$(find amiga_description)/universal_robot/ur_description/urdf/inc/ur10e_macro.xacro" />
     <!--Import the gripper -->
     <xacro:include filename="$(find amiga_description)/robotiq_3f_gripper_visualization/cfg/robotiq-3f-gripper_articulated_macro.xacro" />
     <xacro:include filename="$(find amiga_description)/urdf/inc/robotiq_gripper_gazebo.urdf.xacro" />
@@ -16,11 +18,12 @@
     <xacro:include filename="$(find amiga_description)/urdf/inc/zed_macro.urdf.xacro"/>
 
     <!-- <xacro:arnie_mobile_base gazebo="$(arg gazebo)"/> -->
-    <xacro:arnie_mobile_base/>
+    <xacro:arnie_mobile_base />
 
-    <xacro:ur10_robot prefix="amiga_arm_" joint_limited="true" />
+    <xacro:ur10e_robot prefix="amiga_arm_"/>
+    <!-- <xacro:ur10e_robot prefix="amiga_arm_" joint_limits_parameters_file="$(find ur_description)/universal_robot/ur_description/config/ur10e/joint_limits.yaml" kinematics_parameters_file="$(find ur_description)/universal_robot/ur_description/config/ur10e/default_kinematics.yaml" physical_parameters_file="$(find ur_description)/universal_robot/ur_description/config/ur10e/physical_parameters.yaml" visual_parameters_file="$(find ur_description)/universal_robot/ur_description/config/ur10e/visual_parameters.yaml"/> -->
 
-    <!-- <xacro:robotiq-3f-gripper_articulated prefix="amiga_gripper_" /> -->
+    <xacro:robotiq-3f-gripper_articulated prefix="amiga_gripper_"/>
 
     <!-- <xacro:gripper_camera_mount prefix="amiga_grip_camera_mount_" /> -->
     
@@ -61,11 +64,11 @@
         <child link="amiga_arm_base_link" />
     </joint>
 
-    <!-- <joint name="arm_gripper_joint" type="fixed"> 
+    <joint name="arm_gripper_joint" type="fixed"> 
         <origin xyz="0.1 0 0" rpy="0 2.3558 -1.5708" />
         <parent link="amiga_arm_flange" />
         <child link="amiga_gripper_palm" />
-    </joint> -->
+    </joint>
 
     <!-- <joint name="amig_arm_wrist_3_link-amiga_grip_camera_mount_link" type="fixed">
         <origin xyz="0 0 0.03" rpy="-1.5705 0 -0.7853" />

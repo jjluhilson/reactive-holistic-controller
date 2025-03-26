@@ -54,7 +54,7 @@ def step_robot(r: rtb.ERobot, Tep):
 
     # Linear component of objective function: the manipulability Jacobian
     # print(r.jacobm(start=r.links[4]))
-    print(r.links[4])
+    # print(r.links[4])
     c = np.concatenate(
         (np.zeros(2), -r.jacobm(start=r.links[4]).reshape((r.n - 2,)), np.zeros(6))
     )

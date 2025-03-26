@@ -13,7 +13,7 @@ from amiga import AMIGA
 
 # panda = rtb.models.Panda()
 robot = UR10()
-robot = AMIGA()
+# robot = AMIGA()
 
 robot.q = robot.qr
 

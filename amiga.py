@@ -3,6 +3,7 @@
 import numpy as np
 from roboticstoolbox.robot.Robot import Robot
 from pathlib import Path
+from spatialmath import SE3
 
 
 class AMIGA(Robot):
@@ -33,7 +34,7 @@ class AMIGA(Robot):
         print("File path: ", file_path)
         
         links, name, urdf_string, urdf_filepath = self.URDF_read(
-            f"{file_path}/amiga_description/urdf/amiga.urdf.xacro"
+            "amiga_description/urdf/amiga.urdf.xacro", file_path
             # f"{cwd}/amiga_description/urdf/amiga.urdf.xacro"
             # "ur_description/urdf/ur10_joint_limited_robot.urdf.xacro"
         )
@@ -44,11 +45,11 @@ class AMIGA(Robot):
             manufacturer="PRL",
             urdf_string=urdf_string,
             urdf_filepath=urdf_filepath,
-            gripper_links=links[23]
+            gripper_links=links[24]
         )
         
         # Transform tool from gripper
-        # self.grippers[0].tool = SE3(0, 0, 0.1034)
+        self.grippers[0].tool = SE3(0.2, 0, 0)
 
 
         # print("Links: ", links)
