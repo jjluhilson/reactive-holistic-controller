@@ -11,24 +11,23 @@ from amiga import AMIGA
 def step_robot(r: rtb.ERobot, Tep):
 
     wTe = r.fkine(r.q)
-    
-    # print("current pos: ", wTe)
-    # print("target pos: ", Tep)
 
     eTep = np.linalg.inv(wTe) @ Tep
+    # eTeplin = Tep - wTe.A
 
     # Spatial error
     et = np.sum(np.abs(eTep[:3, -1]))
+    # et = np.sum(np.abs(eTeplin[:3, -1]))
 
     # Gain term (lambda) for control minimisation
-    Y = 0.1
+    Y = 0.01
 
     # Quadratic component of objective function
     Q = np.eye(r.n + 6)
 
     # Joint velocity component of Q
     Q[: r.n, : r.n] *= Y
-    Q[:2, :2] *= 1.0 / et
+    Q[:2, :2] *= 1.0 / et # slow the base the closer we get to the target
 
     # Slack component of Q
     Q[r.n :, r.n :] = (1.0 / et) * np.eye(6)
@@ -37,8 +36,8 @@ def step_robot(r: rtb.ERobot, Tep):
 
     v[3:] *= 1.3
 
-    # The equality contraints
-    Aeq = np.c_[r.jacobe(r.q), np.eye(6)]
+    # The equality contraints - ensure the end effector is moving in the correct path
+    Aeq = np.c_[r.jacobe(r.q), np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
     beq = v.reshape((6,))
 
     # The inequality constraints for joint limit avoidance
@@ -56,12 +55,12 @@ def step_robot(r: rtb.ERobot, Tep):
     # Form the joint limit velocity damper
     Ain[: r.n, : r.n], bin[: r.n] = r.joint_velocity_damper(ps, pi, r.n)
 
-    # Linear component of objective function: the manipulability Jacobian
+    # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
     c = np.concatenate(
         (np.zeros(2), -r.jacobm(r.q, start=r.links[17]).reshape((r.n - 2,)), np.zeros(6))
     )
 
-    # Get base to face end-effector
+    # Get base to face end-effector - changes rotational movement of the base to correct orientation
     kε = 0.5
     bTe = r.fkine(r.q, include_base=False).A
     θε = math.atan2(bTe[1, -1], bTe[0, -1])
@@ -72,11 +71,9 @@ def step_robot(r: rtb.ERobot, Tep):
     lb = -np.r_[r.qdlim[: r.n], 10 * np.ones(6)]
     ub = np.r_[r.qdlim[: r.n], 10 * np.ones(6)]
 
-    # Solve for the joint velocities dq
+    # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
-    qd = qd[: r.n]
-    
-    # print("qd: ", qd, "\n")
+    qd = qd[: r.n] # extract the joint velocities (remove slack variables)
 
     if et > 0.5:
         qd *= 0.7 / et
@@ -118,40 +115,30 @@ wTep = robot.fkine(robot.q) * sm.SE3.Rz(np.pi)
 wTep.A[:3, :3] = np.diag([-1, 1, -1])
 wTep.A[0, -1] -= 4.0
 wTep.A[2, -1] -= 0.25
+wTep = wTep * sm.SE3.Rx(-np.pi/2 - 0.7361725877128066)
 ax_goal.T = wTep
 env.step()
 
 # Make the target move, set its velocity
-ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
+# ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
+ax_goal.v = np.array([0.0, -0.187, 0.0, 0.0, 0.0, 0.0])
 
-# print("target:\n", wTep)
 
 while not arrived:
     arrived, robot.qd = step_robot(robot,ax_goal.T)
-    
-    # print("init: ", wTep.A)
-    # print("updated: ", ax_goal.T, "\n")
-    
+        
     env.step(dt)
-
-    # Reset bases
-    # base_new = robot.fkine(robot._q)
-    # print("basenew: ", base_new)
-    # robot._T = base_new.A
-    # print("_T: ", robot._T)
-    # print("q before: ", robot.q)
-    # robot.q[:2] = 0
-    # print("q after: ", robot.q)
     
-    # print("q before: ", robot.q)
     # Reset bases
-    base_new = robot.fkine(robot._q, end=robot.links[15])
+    base_new = robot.fkine(robot._q, start=robot.links[14], end=robot.links[15])
     robot._T = base_new.A
     robot.q[:2] = 0
-    # print("q:")
-    # print(robot.fkine(robot._q, end=robot.links[17]))
-    # print("\n")
     
-    # print("q after: ", robot.q, "\n")
+    # print(ax_goal.T)
+    theta = np.arctan2(ax_goal.T[1,-1], ax_goal.T[0,-1])
+    # print("theta: ", theta)
+    vx = -0.5 * np.sin(theta)
+    vy = 0.5 * np.cos(theta)
+    ax_goal.v = np.array([vx, vy, 0.0, 0.0, 0.0, 0.0])
 
 env.hold()
