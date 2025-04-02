@@ -6,6 +6,9 @@ import qpsolvers as qp
 import numpy as np
 import math
 
+import pybullet
+import copy
+
 from amiga import AMIGA
 
 def step_robot(r: rtb.ERobot, Tep):
@@ -74,7 +77,7 @@ def step_robot(r: rtb.ERobot, Tep):
     ub = np.r_[r.qdlim[: r.n], 10 * np.ones(6)]
     
     
-
+    
     # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
     qd = qd[: r.n] # extract the joint velocities (remove slack variables)
@@ -106,7 +109,10 @@ env.add(ax_goal)
 
 robot = AMIGA()
 robot.q = robot.qr
+# env.add(robot, robot_alpha=0, collision_alpha=1)
 env.add(robot)
+
+# robot.links[18].collision = [sg.Cylinder(radius=0.05, length=0.3)]
 
 print(robot)
 
@@ -134,15 +140,82 @@ env.step()
 old_target = ax_goal.T
 counter = False
 while not False:
-    # print(ax_goal.T)
     arrived, robot.qd = step_robot(robot,ax_goal.T)
-        
+    
+    # upper arm
+    part = sg.Mesh(
+        filename="C:\/Users/jjluh/Documents/Uni/Y4/FYP/reactive-holistic-controller/amiga_description/universal_robot/ur_description/meshes/ur10e/collision/upperarm.stl",
+        color=[34, 143, 201],
+        pose = robot.fkine(robot._q, end=robot.links[19]).A * sm.SE3.Rx(np.pi/2) * sm.SE3.Ry(-np.pi/2) * sm.SE3.Ty(0.1762)
+    )
+    # camera
+    part2 = sg.Cuboid(
+        scale=[0.18, 0.05, 0.21],
+        color=[34, 143, 201],
+        pose = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0,0,0.05625) * sm.SE3.Ry(0.025)
+    )
+    # gripper
+    part3 = sg.Cuboid(
+        scale=[0.24, 0.25, 0.15], 
+        color=[255, 143, 78],
+        pose = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0, -0.12, 0.0105)
+    )
+    # base
+    part4 = sg.Cuboid(
+        scale=[0.66, 0.285, 0.5], 
+        color=[100, 255, 78],
+        pose = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(0,0,0.08)
+    )
+    # lower base
+    part5 = sg.Cuboid(
+        scale=[0.95, 0.55, 0.4], 
+        color=[100, 176, 139],
+        pose = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(-0.03,0,0.02)
+    )
+    # env.add(part)
+    # env.add(part2)
+    # env.add(part3)
+    # env.add(part4)
+    # env.add(part5)
+    
+    
+    iscollision = robot.links[21].iscollided(part) or robot.links[22].iscollided(part) # wrist links with upper arm
+    
+    if (iscollision):
+        print("wrist with upper arm")
+    iscollision |= part.iscollided(part2) or part.iscollided(part3) # gripper / camera with upper arm
+    
+    if (iscollision):
+        print("gripper/camera with upper arm")
+    iscollision |= robot.links[20].iscollided(part2) or robot.links[20].iscollided(part3) # gripper / camera with forearm
+    
+    if (iscollision):
+        print("gripper / camera with forearm")
+    iscollision |= part.iscollided(part4) or part.iscollided(part5) or robot.links[20].iscollided(part4) or robot.links[20].iscollided(part5) or part2.iscollided(part4) or part2.iscollided(part5) or part3.iscollided(part4) or part3.iscollided(part5) # base with other links
+    
+    # print("closest: ", robot.links[20].closest_point(part2))
+    
+    if (iscollision):
+        print("base")
+        env.add(part)
+        env.add(part2)
+        env.add(part3)
+        env.add(part4)
+        env.add(part5)
+        break
+    
     env.step(dt)
     
     # Reset bases
     base_new = robot.fkine(robot._q, start=robot.links[14], end=robot.links[15])
     robot._T = base_new.A
     robot.q[:2] = 0
+    
+    
+    
+    
+    
+    
     
     # print(ax_goal.T)
     # theta = np.arctan2(ax_goal.T[1,-1], ax_goal.T[0,-1])
@@ -153,14 +226,10 @@ while not False:
     
     
     old_tpos = ax_goal.T[0:3,-1]
-    # print(old_tpos, "\n")
     
     old_pos = robot.fkine(robot._q, end=robot.links[23]).A[0:3,-1]
-    # print(old_pos, "\n\n")
     
     old_base_pos = robot.fkine(robot._q, end=robot.links[14]).A[0:3,-1]
-    
-    # print(sm.base.tr2rpy(ax_goal.T))
     
     # only update this after a change in position of the target
     if any(old_tpos != old_target[0:3,-1]):
@@ -177,9 +246,7 @@ while not False:
         
         old_target = ax_goal.T
         
-    
-    # old_rpy = sm.base.tr2rpy(ax_goal.T)
-    # old_rpy[2] = ...
+
     
     # if (arrived):
     #     tmp = ax_goal.T

@@ -58,7 +58,12 @@ class AMIGA(Robot):
         # self.qr = np.array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) # ready position
         # self.qr = np.array([0, 0, 0, 0, 0, 0]) # ready position
         # self.qr = np.array([0, 0, np.pi, 0, 0, 0, np.pi / 2, 0]) # ready position
-        self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, 0, 0, 0]) # ready position
+        
+        
+        
+        self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, 0, 0, 0]) # actual ready position
+        # self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, np.pi, 0, 0]) # ready position to show 21
+        # self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi/2, 0, -np.pi/3, np.pi/2]) # ready position to show 23
         # self.qr = np.zeros()
         # self.qz = np.zeros(6)
         self.qz = np.zeros(8)
