@@ -20,7 +20,7 @@ def step_robot(r: rtb.ERobot, Tep):
     # et = np.sum(np.abs(eTeplin[:3, -1]))
 
     # Gain term (lambda) for control minimisation
-    Y = 0.01
+    Y = 0.05
 
     # Quadratic component of objective function
     Q = np.eye(r.n + 6)
@@ -66,10 +66,14 @@ def step_robot(r: rtb.ERobot, Tep):
     θε = math.atan2(bTe[1, -1], bTe[0, -1])
     ε = kε * θε
     c[0] = -ε
+    
+    # print(θε)
 
     # The lower and upper bounds on the joint velocity and slack variable
     lb = -np.r_[r.qdlim[: r.n], 10 * np.ones(6)]
     ub = np.r_[r.qdlim[: r.n], 10 * np.ones(6)]
+    
+    
 
     # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
@@ -119,12 +123,18 @@ wTep = wTep * sm.SE3.Rx(-np.pi/2 - 0.7361725877128066)
 ax_goal.T = wTep
 env.step()
 
+# test = np.arctan2(ax_goal.T[1, 0], ax_goal.T[0, 0])
+# test1 = sm.base.tr2rpy(ax_goal.T)
+# print("target yaw: ", test, " test: ", test1)
+
 # Make the target move, set its velocity
 # ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
-ax_goal.v = np.array([0.0, -0.187, 0.0, 0.0, 0.0, 0.0])
+# ax_goal.v = np.array([0.0, -0.187, 0.0, 0.0, 0.0, 0.0])
 
-
-while not arrived:
+old_target = ax_goal.T
+counter = False
+while not False:
+    # print(ax_goal.T)
     arrived, robot.qd = step_robot(robot,ax_goal.T)
         
     env.step(dt)
@@ -135,10 +145,56 @@ while not arrived:
     robot.q[:2] = 0
     
     # print(ax_goal.T)
-    theta = np.arctan2(ax_goal.T[1,-1], ax_goal.T[0,-1])
-    # print("theta: ", theta)
-    vx = -0.5 * np.sin(theta)
-    vy = 0.5 * np.cos(theta)
-    ax_goal.v = np.array([vx, vy, 0.0, 0.0, 0.0, 0.0])
+    # theta = np.arctan2(ax_goal.T[1,-1], ax_goal.T[0,-1])
+    # # print("theta: ", theta)
+    # vx = -0.5 * np.sin(theta)
+    # vy = 0.5 * np.cos(theta)
+    # ax_goal.v = np.array([vx, vy, 0.0, 0.0, 0.0, 0.0])
+    
+    
+    old_tpos = ax_goal.T[0:3,-1]
+    # print(old_tpos, "\n")
+    
+    old_pos = robot.fkine(robot._q, end=robot.links[23]).A[0:3,-1]
+    # print(old_pos, "\n\n")
+    
+    old_base_pos = robot.fkine(robot._q, end=robot.links[14]).A[0:3,-1]
+    
+    # print(sm.base.tr2rpy(ax_goal.T))
+    
+    # only update this after a change in position of the target
+    if any(old_tpos != old_target[0:3,-1]):
+        d = old_tpos - old_pos
+        d1 = old_tpos - old_base_pos
+        new_roll = sm.base.tr2rpy(ax_goal.T)[0]
+        new_pitch = np.arctan2(-d[2], np.sqrt(d[0]**2 + d[1]**2))
+        new_yaw = np.arctan2(d1[1], d1[0])
+        # new_yaw = np.arctan2(d[1], d[0])
+
+        new_T = sm.base.rpy2tr(new_roll, new_pitch, new_yaw)
+        new_T[0:3,-1] = old_tpos
+        ax_goal.T = new_T
+        
+        old_target = ax_goal.T
+        
+    
+    # old_rpy = sm.base.tr2rpy(ax_goal.T)
+    # old_rpy[2] = ...
+    
+    # if (arrived):
+    #     tmp = ax_goal.T
+    #     tmp[0:2, 3] *= -1
+    #     ax_goal.T = tmp
+    
+    if (arrived):
+        tmp = ax_goal.T
+        tmp[0, 3] += 0.7
+        # tmp[2, 3] -= 0.2
+        if counter:
+            tmp[1, 3] += 1.8
+        else:
+            tmp[1, 3] -= 1.2
+        ax_goal.T = tmp
+        counter = not counter
 
 env.hold()
