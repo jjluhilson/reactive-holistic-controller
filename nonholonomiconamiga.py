@@ -11,7 +11,7 @@ import copy
 
 from amiga import AMIGA
 
-def step_robot(r: rtb.ERobot, Tep):
+def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main_base=None, lower_base=None):
 
     wTe = r.fkine(r.q)
 
@@ -28,20 +28,35 @@ def step_robot(r: rtb.ERobot, Tep):
     # Quadratic component of objective function
     Q = np.eye(r.n + 6)
 
-    # Joint velocity component of Q
+    # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
     Q[: r.n, : r.n] *= Y
     Q[:2, :2] *= 1.0 / et # slow the base the closer we get to the target
 
     # Slack component of Q
     Q[r.n :, r.n :] = (1.0 / et) * np.eye(6)
+    # Q[r.n :, r.n :] = (1000000.0 / et) * np.eye(6) # to see errors in direct line motion
 
     v, _ = rtb.p_servo(wTe, Tep, 1.5)
+    # print("v: ", v)
 
     v[3:] *= 1.3
 
     # The equality contraints - ensure the end effector is moving in the correct path
     Aeq = np.c_[r.jacobe(r.q), np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
     beq = v.reshape((6,))
+    
+    Aeq_roll = np.concatenate((r.jacob0(r.q)[3,:], [0, 0, 0, 1, 0, 0]))
+    # # beq_roll = np.zeros(6)
+    current_roll = sm.base.tr2rpy(r.fkine(r.q).A)[0]
+    beq_roll = -(0.7486725877128166 - current_roll)/dt
+    # sm.base.tr2rpy(r.fkine(r.q + qd * dt).A)[0]
+    
+    # Aeq = np.vstack([Aeq, Aeq_roll])
+    # beq = np.hstack([beq, beq_roll])
+    
+    print("Current roll: ", current_roll)
+    
+    # print(Aeq_roll @ v)
 
     # The inequality constraints for joint limit avoidance
     Ain = np.zeros((r.n + 6, r.n + 6))
@@ -54,9 +69,55 @@ def step_robot(r: rtb.ERobot, Tep):
     # The influence angle (in radians) in which the velocity damper
     # becomes active
     pi = 0.9
+    
+    
+    # min_collision = min(r.links[21].closest_point(upper_arm)[0] or r.links[22].closest_point(upper_arm)[0],
+    #                     upper_arm.closest_point(zed2)[0], upper_arm.closest_point(gripper)[0],
+    #                     r.links[20].closest_point(zed2)[0], r.links[20].closest_point(gripper)[0],
+    #                     upper_arm.closest_point(main_base)[0], upper_arm.closest_point(lower_base)[0],
+    #                     r.links[20].closest_point(main_base)[0], r.links[20].closest_point(lower_base)[0],
+    #                     zed2.closest_point(main_base)[0], zed2.closest_point(lower_base)[0],
+    #                     gripper.closest_point(main_base)[0], gripper.closest_point(lower_base)[0])
+    
 
     # Form the joint limit velocity damper
     Ain[: r.n, : r.n], bin[: r.n] = r.joint_velocity_damper(ps, pi, r.n)
+    
+    
+    # # min_collision = r.links[20].closest_point(zed2)[0]
+    # min_collision = max(r.links[20].closest_point(zed2)[0], 0)
+    
+    # Ain_collision = np.zeros((r.n + 6, r.n + 6))
+    # Bin_collision = np.zeros(r.n + 6)
+    # # print("jacobe: ", r.jacobe(r.q))
+    # collision_jacobian = -r.jacobe(r.q, start=r.links[20], end=r.links[23])
+    
+    
+    
+    # Ain_collision[2:8, 4:8] = collision_jacobian
+    # Bin_collision[2:8] = min_collision
+    
+    # Ain = np.vstack([Ain, Ain_collision])
+    # bin = np.hstack([bin, Bin_collision])
+    
+    
+    
+    # collision_jacobian2 = -r.jacobe(r.q, start=r.links[16] ,end=r.links[19])
+    # # print("jacobe: ", r.jacobe(r.q), "\njacobe partial: ", collision_jacobian2)
+    # min_collision2 = max(main_base.closest_point(upper_arm)[0], 0)
+    # # min_collision2 = main_base.closest_point(upper_arm)[0]
+    
+    # Ain2_collision = np.zeros((r.n + 6, r.n + 6))
+    # Bin2_collision = np.zeros(r.n + 6)
+    # Ain2_collision[2:8, 2:4] = collision_jacobian2
+    # Bin2_collision[2:8] = min_collision2
+    
+    # Ain = np.vstack([Ain, Ain2_collision])
+    # bin = np.hstack([bin, Bin2_collision])
+    
+    # print("test: ", r.jacobe(r.q))
+    # print("min distance: ", min_collision)
+    
 
     # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
     c = np.concatenate(
@@ -70,6 +131,10 @@ def step_robot(r: rtb.ERobot, Tep):
     ε = kε * θε
     c[0] = -ε
     
+    # print("1: ", r.jacobm(r.q, start=r.links[17]))
+    # print("2: ", r.jacobm(r.q, start=r.links[17]).reshape((r.n - 2,)))
+    # print("3: ", r.jacobe(r.q))
+    
     # print(θε)
 
     # The lower and upper bounds on the joint velocity and slack variable
@@ -80,14 +145,31 @@ def step_robot(r: rtb.ERobot, Tep):
     
     # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
+    
     qd = qd[: r.n] # extract the joint velocities (remove slack variables)
+    
+    # Aeq_roll = np.concatenate((r.jacobe(r.q)[3,:], [0, 0, 0, 1, 0, 0]))
+    # # beq_roll = np.zeros(6)
+    # current_roll = sm.base.tr2rpy(r.fkine(r.q).A)[0]
+    # beq_roll = (0.7486725877128166 - current_roll)/dt
+    # print("jacobe: ", r.jacobe(r.q))
+    # print("jacobe3: ", r.jacobe(r.q)[3,:])
+    # print("qd: ", qd)
+    # print("A: ", Aeq_roll)
+    # print("x: ", qd)
+    # print("Ax: ", Aeq_roll @ qd)
+    # print("b: ", beq_roll, "\n")
+    # 0.753343905977778
+    
 
     if et > 0.5:
         qd *= 0.7 / et
     else:
         qd *= 1.4
     
-    
+    # print("", (r.jacob0(r.q) @ qd) * dt)
+    print("next roll: ", current_roll + (r.jacob0(r.q) @ qd * dt)[3])
+    print("actual next roll: ", sm.base.tr2rpy(r.fkine(r.q + qd * dt).A)[0], "\n")
     # et = 1
     # qd = np.zeros(8)
 
@@ -109,8 +191,8 @@ env.add(ax_goal)
 
 robot = AMIGA()
 robot.q = robot.qr
-# env.add(robot, robot_alpha=0, collision_alpha=1)
-env.add(robot)
+env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
+# env.add(robot)
 
 # robot.links[18].collision = [sg.Cylinder(radius=0.05, length=0.3)]
 
@@ -139,69 +221,79 @@ env.step()
 
 old_target = ax_goal.T
 counter = False
-while not False:
-    arrived, robot.qd = step_robot(robot,ax_goal.T)
-    
+while not False:    
     # upper arm
-    part = sg.Mesh(
+    upper_arm = sg.Mesh(
         filename="C:\/Users/jjluh/Documents/Uni/Y4/FYP/reactive-holistic-controller/amiga_description/universal_robot/ur_description/meshes/ur10e/collision/upperarm.stl",
         color=[34, 143, 201],
         pose = robot.fkine(robot._q, end=robot.links[19]).A * sm.SE3.Rx(np.pi/2) * sm.SE3.Ry(-np.pi/2) * sm.SE3.Ty(0.1762)
     )
     # camera
-    part2 = sg.Cuboid(
+    zed2 = sg.Cuboid(
         scale=[0.18, 0.05, 0.21],
         color=[34, 143, 201],
         pose = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0,0,0.05625) * sm.SE3.Ry(0.025)
     )
     # gripper
-    part3 = sg.Cuboid(
+    gripper = sg.Cuboid(
         scale=[0.24, 0.25, 0.15], 
         color=[255, 143, 78],
         pose = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0, -0.12, 0.0105)
     )
     # base
-    part4 = sg.Cuboid(
+    main_base = sg.Cuboid(
         scale=[0.66, 0.285, 0.5], 
         color=[100, 255, 78],
         pose = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(0,0,0.08)
     )
     # lower base
-    part5 = sg.Cuboid(
+    lower_base = sg.Cuboid(
         scale=[0.95, 0.55, 0.4], 
         color=[100, 176, 139],
         pose = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(-0.03,0,0.02)
     )
-    # env.add(part)
-    # env.add(part2)
-    # env.add(part3)
-    # env.add(part4)
-    # env.add(part5)
+    # env.add(upper_arm)
+    # env.add(zed2)
+    # env.add(gripper)
+    # env.add(main_base)
+    # env.add(lower_base)
+    
+    arrived, robot.qd = step_robot(robot,ax_goal.T, upper_arm, zed2, gripper, main_base, lower_base)
     
     
-    iscollision = robot.links[21].iscollided(part) or robot.links[22].iscollided(part) # wrist links with upper arm
-    
+    iscollision = robot.links[21].iscollided(upper_arm) or robot.links[22].iscollided(upper_arm) # wrist links with upper arm
     if (iscollision):
         print("wrist with upper arm")
-    iscollision |= part.iscollided(part2) or part.iscollided(part3) # gripper / camera with upper arm
-    
+        
+    iscollision |= upper_arm.iscollided(zed2) or upper_arm.iscollided(gripper) # gripper / camera with upper arm
     if (iscollision):
         print("gripper/camera with upper arm")
-    iscollision |= robot.links[20].iscollided(part2) or robot.links[20].iscollided(part3) # gripper / camera with forearm
-    
+        
+    iscollision |= robot.links[20].iscollided(zed2) or robot.links[20].iscollided(gripper) # gripper / camera with forearm
     if (iscollision):
         print("gripper / camera with forearm")
-    iscollision |= part.iscollided(part4) or part.iscollided(part5) or robot.links[20].iscollided(part4) or robot.links[20].iscollided(part5) or part2.iscollided(part4) or part2.iscollided(part5) or part3.iscollided(part4) or part3.iscollided(part5) # base with other links
+        
+    iscollision |= upper_arm.iscollided(main_base) or upper_arm.iscollided(lower_base) or robot.links[20].iscollided(main_base) or robot.links[20].iscollided(lower_base) or zed2.iscollided(main_base) or zed2.iscollided(lower_base) or gripper.iscollided(main_base) or gripper.iscollided(lower_base) # base with other links
     
-    # print("closest: ", robot.links[20].closest_point(part2))
+    
+    # min_collision = min(robot.links[21].closest_point(upper_arm)[0] or robot.links[22].closest_point(upper_arm)[0],
+    #                     upper_arm.closest_point(zed2)[0], upper_arm.closest_point(gripper)[0],
+    #                     robot.links[20].closest_point(zed2)[0], robot.links[20].closest_point(gripper)[0],
+    #                     upper_arm.closest_point(main_base)[0], upper_arm.closest_point(lower_base)[0],
+    #                     robot.links[20].closest_point(main_base)[0], robot.links[20].closest_point(lower_base)[0],
+    #                     zed2.closest_point(main_base)[0], zed2.closest_point(lower_base)[0],
+    #                     gripper.closest_point(main_base)[0], gripper.closest_point(lower_base)[0])
+    # print(min_collision)
+    
+    # print("closest: ", robot.links[20].closest_point(zed2))
     
     if (iscollision):
         print("base")
-        env.add(part)
-        env.add(part2)
-        env.add(part3)
-        env.add(part4)
-        env.add(part5)
+        env.add(upper_arm)
+        env.add(zed2)
+        env.add(gripper)
+        env.add(main_base)
+        env.add(lower_base)
         break
     
     env.step(dt)
@@ -223,6 +315,8 @@ while not False:
     # vx = -0.5 * np.sin(theta)
     # vy = 0.5 * np.cos(theta)
     # ax_goal.v = np.array([vx, vy, 0.0, 0.0, 0.0, 0.0])
+    
+    
     
     
     old_tpos = ax_goal.T[0:3,-1]

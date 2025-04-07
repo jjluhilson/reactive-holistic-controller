@@ -61,13 +61,18 @@ class AMIGA(Robot):
         
         
         
-        self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, 0, 0, 0]) # actual ready position
+        self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, 0, 0, 1]) # actual ready position
+        # self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, -np.pi/4, 0, 1]) # actual ready position
         # self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, np.pi, 0, 0]) # ready position to show 21
         # self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi/2, 0, -np.pi/3, np.pi/2]) # ready position to show 23
         # self.qr = np.zeros()
         # self.qz = np.zeros(6)
         self.qz = np.zeros(8)
         # self.qz = np.zeros(16)
+        # print(self.qlim)
+        # self.qlim[:,5] = [-np.pi/5, np.pi/5]
+        # self.links[21].qlim = [-np.pi, -np.pi/4]
+        # print(self.qlim)
         
         self.qdlim = np.array(
             [4.0, 4.0, 2.1750, 2.1750, 2.1750, 2.1750, 2.6100, 2.6100, 2.6100, 3.0, 3.0]
@@ -75,6 +80,9 @@ class AMIGA(Robot):
 
         self.addconfiguration("qr", self.qr)
         self.addconfiguration("qz", self.qz)
+        
+        # while True:
+        #     ...
 
 
 if __name__ == "__main__":  # pragma nocover
