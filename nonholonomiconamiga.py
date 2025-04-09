@@ -6,10 +6,12 @@ import qpsolvers as qp
 import numpy as np
 import math
 
-import pybullet
-import copy
+import time
 
 from amiga import AMIGA
+
+# global max_error
+# max_error = 0
 
 def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main_base=None, lower_base=None):
 
@@ -54,7 +56,7 @@ def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main
     # Aeq = np.vstack([Aeq, Aeq_roll])
     # beq = np.hstack([beq, beq_roll])
     
-    print("Current roll: ", current_roll)
+    # print("Current roll: ", current_roll)
     
     # print(Aeq_roll @ v)
 
@@ -83,22 +85,62 @@ def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main
     # Form the joint limit velocity damper
     Ain[: r.n, : r.n], bin[: r.n] = r.joint_velocity_damper(ps, pi, r.n)
     
+    current_orientation = sm.base.tr2rpy(r.fkine(r.q).A)
+    current_yaw_relative = sm.base.tr2rpy(r.fkine(r.q, include_base=False).A)[2]
     
-    # # min_collision = r.links[20].closest_point(zed2)[0]
-    # min_collision = max(r.links[20].closest_point(zed2)[0], 0)
+    Ain2 = np.zeros((6, r.n + 6))
+    bin2 = np.full(6, np.inf)
     
-    # Ain_collision = np.zeros((r.n + 6, r.n + 6))
-    # Bin_collision = np.zeros(r.n + 6)
-    # # print("jacobe: ", r.jacobe(r.q))
-    # collision_jacobian = -r.jacobe(r.q, start=r.links[20], end=r.links[23])
+    # [0.7, -0.2, -yaw_region], [0.8, 0.2, yaw_region]
+    Ain2[: r.n, : r.n] = r.jacobe(r.q)
+    
+    yaw_region = 0.3
+    # bin2[3:5] = [0.8, 0.2]
+    bin2[3] = (0.8 - current_orientation[0])/dt
+    bin2[4] = (0.02 - current_orientation[1])/dt
+    if (abs(current_yaw_relative) < yaw_region*1.5):
+        # bin2[5] = (yaw_region - current_orientation[2])/dt
+        bin2[5] = (yaw_region - current_yaw_relative)/dt
+        # bin2[5] = (yaw_region - current_yaw_relative)/dt + sm.base.tr2rpy(r.fkine(r.q, end=r.links[14]).A)[2]
+        
+    # print("bin2: ", bin2)
+        
+        
+        
+    Ain3 = np.zeros((6, r.n + 6))
+    bin3 = np.full(6, np.inf)
+    
+    # [0.7, -0.2, -yaw_region], [0.8, 0.2, yaw_region]
+    Ain3[: r.n, : r.n] = -r.jacobe(r.q)
+    
+    bin3[3] = -(0.7 - current_orientation[0])/dt
+    bin3[4] = -(-0.02 - current_orientation[1])/dt
+    # bin3[3:5] = [-0.7, 0.2]
+    # bin3[4] = 0.2
+    if (abs(current_yaw_relative) < yaw_region*1.5):
+        # bin3[5] = -(-yaw_region - current_orientation[2])/dt
+        bin3[5] = -(-yaw_region - current_yaw_relative)/dt
+        # bin3[5] = -(-yaw_region - current_yaw_relative)/dt - sm.base.tr2rpy(r.fkine(r.q, end=r.links[14]).A)[2]
+        
+    # print("bin3: ", bin3, "\n")
+    
+    # Ain = np.vstack([Ain, Ain2])
+    # bin = np.hstack([bin, bin2])
+    # Ain = np.vstack([Ain, Ain3])
+    # bin = np.hstack([bin, bin3])
+    Ain = np.vstack([Ain, Ain2, Ain3])
+    bin = np.hstack([bin, bin2, bin3])
+    
+    # test = sm.base.tr2rpy(r.fkine(r.q).A)[2] - sm.base.tr2rpy(r.fkine(r.q, end=r.links[14]).A)[2]
+    # print("cur: ", current_yaw_relative, " test: ", test)
+    
+    
+    # need to fix the fact that this yaw is not without the base angle - i think i can just subtract it off
     
     
     
-    # Ain_collision[2:8, 4:8] = collision_jacobian
-    # Bin_collision[2:8] = min_collision
-    
-    # Ain = np.vstack([Ain, Ain_collision])
-    # bin = np.hstack([bin, Bin_collision])
+    # print("Ain: ", Ain.shape, " Ain2: ", Ain2.shape, " Ain3: ", Ain3.shape)
+    # print("bin: ", bin.shape, " bin2: ", bin2.shape, " bin3: ", bin3.shape, "\n")
     
     
     
@@ -146,7 +188,9 @@ def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main
     # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
     
+    # print("matrix shit: ", Ain2 @ qd)
     qd = qd[: r.n] # extract the joint velocities (remove slack variables)
+    # print("next predicted: ", (current_roll + ((r.jacob0(r.q)) @ qd * dt)[3]))
     
     # Aeq_roll = np.concatenate((r.jacobe(r.q)[3,:], [0, 0, 0, 1, 0, 0]))
     # # beq_roll = np.zeros(6)
@@ -168,8 +212,17 @@ def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main
         qd *= 1.4
     
     # print("", (r.jacob0(r.q) @ qd) * dt)
-    print("next roll: ", current_roll + (r.jacob0(r.q) @ qd * dt)[3])
-    print("actual next roll: ", sm.base.tr2rpy(r.fkine(r.q + qd * dt).A)[0], "\n")
+    # print("next roll: ", current_roll + ((r.jacob0(r.q)) @ qd * dt)[3])
+    # print("test roll: ", current_roll + ((r.jacobe(r.q)) @ qd * dt)[3], "\n")
+    # print("actual next roll: ", sm.base.tr2rpy(r.fkine(r.q + qd * dt).A)[0], "\n")
+    # global max_error
+    # # error = abs(sm.base.tr2rpy(r.fkine(r.q + qd * dt).A)[0] - (current_roll + ((-r.jacobe(r.q) - r.jacob0(r.q)) @ qd * dt)[3]))
+    # error = sm.base.tr2rpy(r.fkine(r.q + qd * dt).A)[0] - (current_roll + ((r.jacob0(r.q)) @ qd * dt)[3])
+    # if (abs(error) > abs(max_error)):
+    #     max_error = error
+    #     print(max_error)
+    # print(error)
+    
     # et = 1
     # qd = np.zeros(8)
 
@@ -181,6 +234,8 @@ def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main
 
 env = swift.Swift()
 env.launch(realtime=True)
+# env.launch(realtime=True, headless=True)
+# env.launch()
 
 ax_goal = sg.Axes(0.1)
 env.add(ax_goal)
@@ -191,8 +246,8 @@ env.add(ax_goal)
 
 robot = AMIGA()
 robot.q = robot.qr
-env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
-# env.add(robot)
+# env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
+env.add(robot)
 
 # robot.links[18].collision = [sg.Cylinder(radius=0.05, length=0.3)]
 
@@ -216,8 +271,10 @@ env.step()
 # print("target yaw: ", test, " test: ", test1)
 
 # Make the target move, set its velocity
-# ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
+ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
 # ax_goal.v = np.array([0.0, -0.187, 0.0, 0.0, 0.0, 0.0])
+
+start = time.perf_counter()
 
 old_target = ax_goal.T
 counter = False
@@ -297,6 +354,7 @@ while not False:
         break
     
     env.step(dt)
+    print("t: ", env.sim_time, "qd: ", robot.qd, "\n")
     
     # Reset bases
     base_new = robot.fkine(robot._q, start=robot.links[14], end=robot.links[15])
@@ -347,15 +405,19 @@ while not False:
     #     tmp[0:2, 3] *= -1
     #     ax_goal.T = tmp
     
-    if (arrived):
-        tmp = ax_goal.T
-        tmp[0, 3] += 0.7
-        # tmp[2, 3] -= 0.2
-        if counter:
-            tmp[1, 3] += 1.8
-        else:
-            tmp[1, 3] -= 1.2
-        ax_goal.T = tmp
-        counter = not counter
+    # if (arrived):
+    #     tmp = ax_goal.T
+    #     tmp[0, 3] += 0.7
+    #     # tmp[2, 3] -= 0.2
+    #     if counter:
+    #         tmp[1, 3] += 1.8
+    #     else:
+    #         tmp[1, 3] -= 1.2
+    #     ax_goal.T = tmp
+    #     counter = not counter
+        
+    # end = time.perf_counter()
+    # print("Time elapsed: ", end-start)
+    # start = time.perf_counter()
 
 env.hold()

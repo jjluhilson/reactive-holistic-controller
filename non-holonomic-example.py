@@ -86,7 +86,7 @@ def step_robot(r: rtb.ERobot, Tep):
 
 
 env = swift.Swift()
-env.launch(realtime=True)
+env.launch(realtime=True, headless=True)
 
 ax_goal = sg.Axes(0.1)
 env.add(ax_goal)
@@ -119,5 +119,6 @@ while not arrived:
     base_new = frankie.fkine(frankie._q, end=frankie.links[2])
     frankie._T = base_new.A
     frankie.q[:2] = 0
+    print("t: ", env.sim_time, "qd: ", frankie.qd, "\n")
 
 env.hold()

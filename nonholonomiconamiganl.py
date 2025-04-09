@@ -5,9 +5,7 @@ import spatialmath as sm
 from scipy.optimize import minimize, LinearConstraint, NonlinearConstraint, Bounds
 import numpy as np
 import math
-
-import pybullet
-import copy
+import time
 
 from amiga import AMIGA
 
@@ -33,13 +31,13 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
     
     # print(r.qlim)
     
-    factors = np.concatenate(([0.05, 0.05], np.linspace(0.01, 0.2, 6)))
-    Q[: r.n, : r.n] *= factors[:, np.newaxis]
+    # factors = np.concatenate(([0.05, 0.05], np.linspace(0.01, 0.2, 6)))
+    # Q[: r.n, : r.n] *= factors[:, np.newaxis]
     # Q[: r.n, : r.n] *= factors[np.newaxis,:]
 
     # print(Q)
     # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
-    # Q[: r.n, : r.n] *= Y
+    Q[: r.n, : r.n] *= Y
     Q[:2, :2] *= 1.0 / et, # slow the base the closer we get to the target
 
     # Slack component of Q
@@ -55,12 +53,12 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
     Aeq = np.c_[r.jacobe(r.q), np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
     beq = v.reshape((6,))
     
-    Aeq_roll = np.concatenate((r.jacob0(r.q)[3,:], [0, 0, 0, 1, 0, 0]))
+    # Aeq_roll = np.concatenate((r.jacob0(r.q)[3,:], [0, 0, 0, 1, 0, 0]))
     # # beq_roll = np.zeros(6)
-    current_roll = sm.base.tr2rpy(r.fkine(r.q).A)[0]
-    current_pitch = sm.base.tr2rpy(r.fkine(r.q).A)[1]
+    # current_roll = sm.base.tr2rpy(r.fkine(r.q).A)[0]
+    # current_pitch = sm.base.tr2rpy(r.fkine(r.q).A)[1]
     current_yaw = sm.base.tr2rpy(r.fkine(r.q, include_base=False).A)[2]
-    beq_roll = -(0.7486725877128166 - current_roll)/dt
+    # beq_roll = -(0.7486725877128166 - current_roll)/dt
     # sm.base.tr2rpy(r.fkine(r.q + qd * dt).A)[0]
     
     # Aeq = np.vstack([Aeq, Aeq_roll])
@@ -96,7 +94,6 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
 
     # Form the joint limit velocity damper
     Ain[: r.n, : r.n], bin[: r.n] = r.joint_velocity_damper(ps, pi, r.n)
-    
         
 
     # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
@@ -170,25 +167,35 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
     #                     zed2.closest_point(main_base)[0], zed2.closest_point(lower_base)[0],
     #                     gripper.closest_point(main_base)[0], gripper.closest_point(lower_base)[0])
     
-    def end_roll(x):
+    def next_roll(x):
         return sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0]
-    def end_pitch(x):
+    def next_pitch(x):
         return sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[1]
     
     yaw_region = 0.3
-    def end_yaw(x):
+    def next_yaw(x):
         if ((entering and abs(current_yaw) < yaw_region) or (not entering and abs(current_yaw < yaw_region*2))):
             return sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt, include_base=False).A)[2]
         else: return 0
+    
+    def next_orientation(x):
+        if ((entering and abs(current_yaw) < yaw_region) or (not entering and abs(current_yaw < yaw_region*2))):
+            # print("1: ", sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A))
+            return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[2] - sm.base.tr2rpy(r.fkine(r.q, end=r.links[14]).A)[2]]))
+            # return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt, include_base=False).A)[2]]))
+        else:
+            # print("2: ", np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [0])))
+            return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [0]))
     
     # current_yaw = sm.base.tr2rpy(r.fkine(r.q, include_base=False).A)[2]
     
     linear_constraint_eq = LinearConstraint(Aeq, beq, beq)
     linear_constraint_ineq = LinearConstraint(Ain, -np.inf, bin)
     # nonlinear_constraint_ineq = NonlinearConstraint(min_collision, 0, np.inf)
-    nonlinear_constraint_eq = NonlinearConstraint(end_roll, 0.7, 0.8)
-    nonlinear_constraint_eq2 = NonlinearConstraint(end_pitch, -0.2, 0.2) # 0.2 fails
-    nonlinear_constraint_eq3 = NonlinearConstraint(end_yaw, -yaw_region, yaw_region)
+    nonlinear_constraint_eq = NonlinearConstraint(next_roll, 0.7, 0.8)
+    nonlinear_constraint_eq2 = NonlinearConstraint(next_pitch, -0.2, 0.2) # 0.2 fails
+    nonlinear_constraint_eq3 = NonlinearConstraint(next_yaw, -yaw_region, yaw_region)
+    nonlinear_constraint_eq5 = NonlinearConstraint(next_orientation, [0.7, -0.2, -yaw_region], [0.8, 0.2, yaw_region])
     bounds = Bounds(lb, ub)
     
     # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
@@ -197,7 +204,7 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
     x0 = prev_x
     result = minimize(objective, x0, method='SLSQP',
                   jac=objective_grad,
-                  constraints=[linear_constraint_eq, linear_constraint_ineq, nonlinear_constraint_eq, nonlinear_constraint_eq2, nonlinear_constraint_eq3],
+                  constraints=[linear_constraint_eq, linear_constraint_ineq, nonlinear_constraint_eq, nonlinear_constraint_eq2],
                   bounds=bounds)
     
     qd = result.x
@@ -236,6 +243,7 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
 
 
 env = swift.Swift()
+# env.launch(realtime=True, headless=True)
 env.launch(realtime=True)
 
 ax_goal = sg.Axes(0.1)
@@ -276,6 +284,8 @@ env.step()
 # ax_goal.v = np.array([0.0, -0.187, 0.0, 0.0, 0.0, 0.0])
 
 prev_x = np.zeros(14)
+
+start = time.perf_counter()
 
 old_target = ax_goal.T
 counter = False
@@ -358,6 +368,8 @@ while not False:
     
     env.step(dt)
     
+    # print("t: ", env.sim_time, "qd: ", robot.qd, "\n")
+    
     # Reset bases
     base_new = robot.fkine(robot._q, start=robot.links[14], end=robot.links[15])
     robot._T = base_new.A
@@ -417,5 +429,9 @@ while not False:
             tmp[1, 3] -= 1.2
         ax_goal.T = tmp
         counter = not counter
+        
+    # end = time.perf_counter()
+    # print("Time elapsed: ", end-start)
+    # start = time.perf_counter()
 
 env.hold()
