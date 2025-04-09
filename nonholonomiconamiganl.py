@@ -181,8 +181,8 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
     def next_orientation(x):
         if ((entering and abs(current_yaw) < yaw_region) or (not entering and abs(current_yaw < yaw_region*2))):
             # print("1: ", sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A))
-            return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[2] - sm.base.tr2rpy(r.fkine(r.q, end=r.links[14]).A)[2]]))
-            # return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt, include_base=False).A)[2]]))
+            # return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[2] - sm.base.tr2rpy(r.fkine(r.q, end=r.links[14]).A)[2]]))
+            return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt, include_base=False).A)[2]]))
         else:
             # print("2: ", np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [0])))
             return np.concatenate((sm.base.tr2rpy(r.fkine(r.q + x[:r.n] * dt).A)[0:2], [0]))
@@ -204,7 +204,7 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
     x0 = prev_x
     result = minimize(objective, x0, method='SLSQP',
                   jac=objective_grad,
-                  constraints=[linear_constraint_eq, linear_constraint_ineq, nonlinear_constraint_eq, nonlinear_constraint_eq2],
+                  constraints=[linear_constraint_eq, linear_constraint_ineq, nonlinear_constraint_eq5],
                   bounds=bounds)
     
     qd = result.x

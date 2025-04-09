@@ -233,9 +233,9 @@ def step_robot(r: rtb.ERobot, Tep, upper_arm=None, zed2=None, gripper=None, main
 
 
 env = swift.Swift()
-env.launch(realtime=True)
+# env.launch(realtime=True)
 # env.launch(realtime=True, headless=True)
-# env.launch()
+env.launch()
 
 ax_goal = sg.Axes(0.1)
 env.add(ax_goal)
@@ -271,7 +271,7 @@ env.step()
 # print("target yaw: ", test, " test: ", test1)
 
 # Make the target move, set its velocity
-ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
+# ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
 # ax_goal.v = np.array([0.0, -0.187, 0.0, 0.0, 0.0, 0.0])
 
 start = time.perf_counter()
@@ -405,16 +405,16 @@ while not False:
     #     tmp[0:2, 3] *= -1
     #     ax_goal.T = tmp
     
-    # if (arrived):
-    #     tmp = ax_goal.T
-    #     tmp[0, 3] += 0.7
-    #     # tmp[2, 3] -= 0.2
-    #     if counter:
-    #         tmp[1, 3] += 1.8
-    #     else:
-    #         tmp[1, 3] -= 1.2
-    #     ax_goal.T = tmp
-    #     counter = not counter
+    if (arrived):
+        tmp = ax_goal.T
+        tmp[0, 3] += 0.7
+        # tmp[2, 3] -= 0.2
+        if counter:
+            tmp[1, 3] += 1.8
+        else:
+            tmp[1, 3] -= 1.2
+        ax_goal.T = tmp
+        counter = not counter
         
     # end = time.perf_counter()
     # print("Time elapsed: ", end-start)
