@@ -20,7 +20,7 @@ def step_robot(r: rtb.ERobot, Tep, prev_x):
     et = np.sum(np.abs(eTep[:3, -1]))
 
     # Gain term (lambda) for control minimisation
-    Y = 0.05
+    Y = 0.01
 
     # Quadratic component of objective function
     Q = np.eye(r.n + 6)
@@ -127,8 +127,8 @@ env.add(ax_goal)
 
 robot = AMIGA()
 robot.q = robot.qr
-env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
-# env.add(robot)
+# env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
+env.add(robot)
 
 print(robot)
 

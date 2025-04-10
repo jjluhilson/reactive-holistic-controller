@@ -20,7 +20,7 @@ def step_robot(r: rtb.ERobot, Tep):
     # et = np.sum(np.abs(eTeplin[:3, -1]))
 
     # Gain term (lambda) for control minimisation
-    Y = 0.05
+    Y = 0.01
 
     # Quadratic component of objective function
     Q = np.eye(r.n + 6)
@@ -111,17 +111,17 @@ def step_robot(r: rtb.ERobot, Tep):
         qd *= 0.7 / et
     else:
         qd *= 1.4
-
-    if et < 0.02:
+    print("et: ", et)
+    if et < 0.04:
         return True, qd
     else:
         return False, qd
 
 
 env = swift.Swift()
-# env.launch(realtime=True)
+env.launch(realtime=True)
 # env.launch(realtime=True, headless=True)
-env.launch()
+# env.launch()
 
 ax_goal = sg.Axes(0.1)
 env.add(ax_goal)
@@ -257,6 +257,8 @@ while not False:
         
         old_target = ax_goal.T
         
+        print("\nNew target: ", ax_goal.T)
+        
 
     
     # if (arrived):
@@ -270,6 +272,7 @@ while not False:
         tmp = ax_goal.T
         tmp[0:3, 3] = np.concatenate((np.random.uniform(-3, 3, size=2),
                                       np.random.uniform(0, 1.6, size=1)))
+        # tmp[2,3] = 1.6
         ax_goal.T = tmp
         
     
