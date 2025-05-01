@@ -5,18 +5,34 @@ import spatialmath as sm
 import qpsolvers as qp
 import numpy as np
 import math
+
 import rospy
 import threading
+import signal
+import sys
+
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Float64MultiArray
+from geometry_msgs.msg import Twist
+
 from pathlib import Path
 
 from amiga import AMIGA
 
 odom = np.zeros(3)
 arm_state = np.zeros(6)
+move = False
+quit = False
+send_qd = np.zeros(8)
 
-def step_robot(r: rtb.ERobot, Tep):
+ax_goal = sg.Axes(0.1)
+
+# cmd_vel_publisher = None
+# joint_vel_publisher = None
+# gripper_pos_publisher = None
+
+def step_robot(r: rtb.ERobot, Tep , dt):
     wTe = r.fkine(r.q)
 
     eTep = np.linalg.inv(wTe) @ Tep
@@ -119,21 +135,22 @@ def step_robot(r: rtb.ERobot, Tep):
         qd *= 1.4
     # print("et: ", et)
     if et < 0.04:
-        return True, qd
+        return True, qd/5
     else:
-        return False, qd
+        return False, qd/5
 
 
 def controller():
     global odom
     global arm_state
+    global ax_goal
+    global move
 
     env = swift.Swift()
     env.launch(realtime=False)
     # env.launch(realtime=True, headless=True)
     # env.launch()
 
-    ax_goal = sg.Axes(0.1)
     env.add(ax_goal)
 
     robot = AMIGA()
@@ -193,25 +210,60 @@ def controller():
         pose = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(-0.03,0,0.02)
     )
 
-    # old_target = ax_goal.T
+    old_target = ax_goal.T
     # counter = False
 
-    while True:
-        # if (odom != None):
-        # print(odom)
+    while not quit:
+        # if (not move):
+        # update robot position to physical position
         physical_base_position = sm.base.rpy2tr(0, 0, odom[2])
         # physical_base_position = sm.base.rpy2tr(0, 0, 0)
         physical_base_position[:3,-1] = [odom[0], odom[1], 0]
         robot._T = physical_base_position
 
         robot.q[2:] = arm_state
+        
+
+
+        old_tpos = ax_goal.T[0:3,-1]
+        
+        old_pos = robot.fkine(robot._q, end=robot.links[23]).A[0:3,-1]
+        
+        old_base_pos = robot.fkine(robot._q, end=robot.links[14]).A[0:3,-1]
+        
+        # only update this after a change in position of the target
+        if any(old_tpos != old_target[0:3,-1]):
+            d = old_tpos - old_pos
+            d1 = old_tpos - old_base_pos
+            new_roll = sm.base.tr2rpy(ax_goal.T)[0]
+            new_pitch = np.arctan2(-d[2], np.sqrt(d[0]**2 + d[1]**2))
+            new_yaw = np.arctan2(d1[1], d1[0])
+            # new_yaw = np.arctan2(d[1], d[0])
+
+            new_T = sm.base.rpy2tr(new_roll, new_pitch, new_yaw)
+            new_T[0:3,-1] = old_tpos
+            ax_goal.T = new_T
+            
+            old_target = ax_goal.T
+            
+            print("\nNew target: ", ax_goal.T)
+
+
 
 
         # print("still running")
         # arrived, robot.qd = step_robot(robot,ax_goal.T)
+        if move:
+            arrived, qd = step_robot(robot,ax_goal.T, dt)
+            # robot.qd = qd
+            # qd = np.zeros(8)
+            # qd[0] = 0.1
+            # robot.qd = qd
+        else:
+            qd = np.zeros(8)
         
-        env.step(dt)
-        # print("t: ", env.sim_time, "qd: ", robot.qd, "\n")
+        # print(f"qd: {qd}")
+        
         
         # Reset bases
         base_new = robot.fkine(robot._q, start=robot.links[14], end=robot.links[15])
@@ -225,31 +277,39 @@ def controller():
         main_base.T = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(0,0,0.08)
         lower_base.T = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(-0.03,0,0.02)
         
-        # # perform collision detection
-        # iscollision = robot.links[21].iscollided(upper_arm) or robot.links[22].iscollided(upper_arm) # wrist links with upper arm
-        # if (iscollision):
-        #     print("wrist with upper arm")
+        # perform collision detection
+        iscollision = robot.links[21].iscollided(upper_arm) or robot.links[22].iscollided(upper_arm) # wrist links with upper arm
+        if (iscollision):
+            print("wrist with upper arm")
             
-        # iscollision |= upper_arm.iscollided(zed2) or upper_arm.iscollided(gripper) # gripper / camera with upper arm
-        # if (iscollision):
-        #     print("gripper/camera with upper arm")
+        iscollision |= upper_arm.iscollided(zed2) or upper_arm.iscollided(gripper) # gripper / camera with upper arm
+        if (iscollision):
+            print("gripper/camera with upper arm")
             
-        # iscollision |= robot.links[20].iscollided(zed2) or robot.links[20].iscollided(gripper) # gripper / camera with forearm
-        # if (iscollision):
-        #     print("gripper / camera with forearm")
+        iscollision |= robot.links[20].iscollided(zed2) or robot.links[20].iscollided(gripper) # gripper / camera with forearm
+        if (iscollision):
+            print("gripper / camera with forearm")
             
-        # iscollision |= upper_arm.iscollided(main_base) or upper_arm.iscollided(lower_base) or robot.links[20].iscollided(main_base) or robot.links[20].iscollided(lower_base) or zed2.iscollided(main_base) or zed2.iscollided(lower_base) or gripper.iscollided(main_base) or gripper.iscollided(lower_base) # base with other links
+        iscollision |= upper_arm.iscollided(main_base) or upper_arm.iscollided(lower_base) or robot.links[20].iscollided(main_base) or robot.links[20].iscollided(lower_base) or zed2.iscollided(main_base) or zed2.iscollided(lower_base) or gripper.iscollided(main_base) or gripper.iscollided(lower_base) # base with other links
         
-        # if (iscollision):
-        #     print("base")
-        #     env.add(upper_arm)
-        #     env.add(zed2)
-        #     env.add(gripper)
-        #     env.add(main_base)
-        #     env.add(lower_base)
-        #     break
+        if (iscollision):
+            print("base")
+            env.add(upper_arm)
+            env.add(zed2)
+            env.add(gripper)
+            env.add(main_base)
+            env.add(lower_base)
+            qd = np.zeros(8)
+            move = False
 
-    env.hold()
+        env.step(dt)
+        # print("t: ", env.sim_time, "qd: ", robot.qd, "\n")
+
+        global send_qd
+        send_qd = qd
+
+    # sys.exit(0)
+    # env.hold()
 
 def callback_odom(msg):
     """Callback function to receive ROS messages."""
@@ -265,23 +325,98 @@ def callback_odom(msg):
 
 def callback_arm(msg):
     global arm_state
-    print(f"Received: {msg.position}")
+    # print(f"Received: {msg.position}")
     # arm_state = msg.position
     arm_state = [msg.position[2], msg.position[1], msg.position[0], msg.position[3], msg.position[4], msg.position[5]]
 
+def get_user_input():
+    global ax_goal
+    global move
+    global quit
+    while True:
+        user_command = input("Command: ").split()
+        if len(user_command) == 3:
+            command_values = [float(c) for c in user_command]
+            tmp = ax_goal.T
+            tmp[0:3, 3] = command_values
+            ax_goal.T = tmp
+            print(f"New T: {ax_goal.T}")
+        else:
+            if len(user_command) == 1 and (user_command[0] == "go"):
+                print("GO")
+                move = True
+            elif len(user_command) == 1 and (user_command[0] == 'q'):
+                print("QUIT")
+                quit=True
+        print(f"User input: {user_command}")
+
 def main():
     """Main function to initialize ROS and start the threads."""
-    rospy.init_node('data_processor', anonymous=True)
+    rospy.init_node('anonymous_node', anonymous=True)
     rospy.Subscriber("/rtabmap/odom", Odometry, callback_odom)
     rospy.Subscriber("/joint_states/arm", JointState, callback_arm)
+
+    # Create publishers.  These should be created *once* here in main.
+    # global cmd_vel_publisher
+    # global joint_vel_publisher
+    # global gripper_pos_publisher
+    cmd_vel_publisher = rospy.Publisher('cmd_vel', Twist, queue_size=10)
+    joint_vel_publisher = rospy.Publisher('/joint_group_vel_controller/command', Float64MultiArray, queue_size=10)
+    gripper_pos_publisher = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
+
+    rate = rospy.Rate(20)
 
     # Create and start the thread for your infinite loop
     thread = threading.Thread(target=controller)
     thread.daemon = True  # Allow the main program to exit even if the thread is running
     thread.start()
 
+    input_thread = threading.Thread(target=get_user_input)
+    input_thread.daemon = True  # Make the thread exit when the main program exits.
+    input_thread.start()
+
     # Keep the main thread alive to allow the subscriber to receive messages
-    rospy.spin()
+    # rospy.spin()
+
+    global send_qd
+    global quit
+
+    while True:
+        command_array = Float64MultiArray()
+        command_array.data = [0.0, 0.0, 0.0]
+        gripper_pos_publisher.publish(command_array)
+
+        if not quit:
+            twist_msg = Twist()
+            twist_msg.linear.x = send_qd[1]
+            twist_msg.angular.z = send_qd[0]
+            cmd_vel_publisher.publish(twist_msg)
+
+            velocity_array = Float64MultiArray()
+            velocity_array.data = send_qd[2:]
+            joint_vel_publisher.publish(velocity_array)
+        else:
+            twist_msg_zeros = Twist()
+            twist_msg_zeros.linear.x = 0.0
+            twist_msg_zeros.angular.z = 0.0
+            cmd_vel_publisher.publish(twist_msg_zeros)
+
+            velocity_array = Float64MultiArray()
+            velocity_array.data = np.zeros(6)
+            joint_vel_publisher.publish(velocity_array)
+        # else:
+            break
+
+        rate.sleep()
+            
+
+def signal_handler(sig, frame):
+    print("User killed program")
+    global move
+    global quit
+    move = False
+    quit = True
 
 if __name__ == '__main__':
+    signal.signal(signal.SIGINT, signal_handler)
     main()

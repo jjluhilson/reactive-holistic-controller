@@ -10,7 +10,7 @@ def get_gripper_command_from_terminal():
             print("Please enter exactly 3 command values.")
             return None
         command_values = [float(c) for c in command_str]
-        # Basic validation for the range [0, 1]
+        # Basic validation for the range [0, 100]
         for val in command_values:
             if not 0.0 <= val <= 100.0:
                 print("Command values should be within the range [0.0, 100.0].")
@@ -21,7 +21,7 @@ def get_gripper_command_from_terminal():
         return None
 
 def main():
-    """Initializes the ROS node and publishes Float32MultiArray messages for the Robotiq gripper."""
+    """Initializes the ROS node and publishes Float64MultiArray messages for the Robotiq gripper."""
     rospy.init_node('terminal_gripper_command_publisher')
     pub = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
     rate = rospy.Rate(10)  # Publish at 10 Hz
