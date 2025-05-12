@@ -111,15 +111,14 @@ def step_robot(r: rtb.ERobot, Tep):
         qd *= 0.7 / et
     else:
         qd *= 1.4
-    print("et: ", et)
+    # print("et: ", et)
     if et < 0.04:
         return True, qd
     else:
         return False, qd
-
-
+    
 env = swift.Swift()
-env.launch(realtime=True)
+env.launch(realtime=False)
 # env.launch(realtime=True, headless=True)
 # env.launch()
 
@@ -131,10 +130,11 @@ robot.q = robot.qr
 # env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
 env.add(robot)
 
-print(robot)
+#print(robot)
 
 arrived = False
 dt = 0.025
+# dt = 0.1
 
 # Behind
 env.set_camera_pose([-2, 3, 0.7], [-2, 0.0, 0.5])
@@ -185,7 +185,8 @@ lower_base = sg.Cuboid(
 
 old_target = ax_goal.T
 counter = False
-while not False:    
+while not False:
+    # print("still running")
     arrived, robot.qd = step_robot(robot,ax_goal.T)
     
     env.step(dt)

@@ -25,8 +25,21 @@ arm_state = np.zeros(6)
 move = False
 quit = False
 send_qd = np.zeros(8)
+real_position = True
+send_commands = False
 
 ax_goal = sg.Axes(0.1)
+
+bounding_ax0 = sg.Axes(0.1)
+# bounding_ax1 = sg.Axes(0.1)
+# bounding_ax2 = sg.Axes(0.1)
+# bounding_ax3 = sg.Axes(0.1)
+# bounding_ax4 = sg.Axes(0.1)
+# bounding_ax5 = sg.Axes(0.1)
+# bounding_ax6 = sg.Axes(0.1)
+# bounding_ax7 = sg.Axes(0.1)
+
+zed_pose = None
 
 # cmd_vel_publisher = None
 # joint_vel_publisher = None
@@ -87,8 +100,8 @@ def step_robot(r: rtb.ERobot, Tep , dt):
     Ain2[: r.n, : r.n] = r.jacobe(r.q)
     
     yaw_region = 0.3
-    bin2[3] = (0.8 - current_orientation[0])/dt
-    bin2[4] = (0.02 - current_orientation[1])/dt
+    bin2[3] = (0.85 - current_orientation[0])/dt
+    bin2[4] = (0.1 - current_orientation[1])/dt
     if (abs(current_yaw_relative) < yaw_region*1.5):
         bin2[5] = (yaw_region - current_yaw_relative)/dt
         
@@ -98,8 +111,8 @@ def step_robot(r: rtb.ERobot, Tep , dt):
     
     Ain3[: r.n, : r.n] = -r.jacobe(r.q)
     
-    bin3[3] = -(0.7 - current_orientation[0])/dt
-    bin3[4] = -(-0.02 - current_orientation[1])/dt
+    bin3[3] = -(0.65 - current_orientation[0])/dt
+    bin3[4] = -(-0.1 - current_orientation[1])/dt
     if (abs(current_yaw_relative) < yaw_region*1.5):
         bin3[5] = -(-yaw_region - current_yaw_relative)/dt
     
@@ -145,6 +158,8 @@ def controller():
     global arm_state
     global ax_goal
     global move
+    global real_position
+
 
     env = swift.Swift()
     env.launch(realtime=False)
@@ -152,6 +167,18 @@ def controller():
     # env.launch()
 
     env.add(ax_goal)
+
+    temp_ax = sg.Axes(0.1)
+    env.add(temp_ax)
+
+    env.add(bounding_ax0)
+    # env.add(bounding_ax1)
+    # env.add(bounding_ax2)
+    # env.add(bounding_ax3)
+    # env.add(bounding_ax4)
+    # env.add(bounding_ax5)
+    # env.add(bounding_ax6)
+    # env.add(bounding_ax7)
 
     robot = AMIGA()
     robot.q = robot.qr
@@ -214,15 +241,18 @@ def controller():
     # counter = False
 
     while not quit:
-        # if (not move):
-        # update robot position to physical position
-        physical_base_position = sm.base.rpy2tr(0, 0, odom[2])
-        # physical_base_position = sm.base.rpy2tr(0, 0, 0)
-        physical_base_position[:3,-1] = [odom[0], odom[1], 0]
-        robot._T = physical_base_position
+        if (real_position):
+            # update robot position to physical position
+            physical_base_position = sm.base.rpy2tr(0, 0, odom[2])
+            # physical_base_position = sm.base.rpy2tr(0, 0, 0)
+            physical_base_position[:3,-1] = [odom[0], odom[1], 0]
+            robot._T = physical_base_position
 
-        robot.q[2:] = arm_state
-        
+            robot.q[2:] = arm_state
+
+        global zed_pose
+        zed_pose = (robot.fkine(robot.q, end=robot.links[25]).A * sm.SE3(0, 0, 0.14)) @ sm.base.rpy2tr(0,np.pi/10,-np.pi/2)
+
 
 
         old_tpos = ax_goal.T[0:3,-1]
@@ -255,10 +285,8 @@ def controller():
         # arrived, robot.qd = step_robot(robot,ax_goal.T)
         if move:
             arrived, qd = step_robot(robot,ax_goal.T, dt)
-            # robot.qd = qd
-            # qd = np.zeros(8)
-            # qd[0] = 0.1
-            # robot.qd = qd
+            if not real_position:
+                robot.qd = qd
         else:
             qd = np.zeros(8)
         
@@ -306,7 +334,14 @@ def controller():
         # print("t: ", env.sim_time, "qd: ", robot.qd, "\n")
 
         global send_qd
-        send_qd = qd
+        global send_commands
+        if send_commands:
+            send_qd = qd
+        else:
+            send_qd = np.zeros(8)
+        
+        if (arrived):
+            print("ARRIVED")
 
     # sys.exit(0)
     # env.hold()
@@ -328,11 +363,40 @@ def callback_arm(msg):
     # print(f"Received: {msg.position}")
     # arm_state = msg.position
     arm_state = [msg.position[2], msg.position[1], msg.position[0], msg.position[3], msg.position[4], msg.position[5]]
+    
+def callback_zed(msg):
+    global bounding_ax0
+    # global bounding_ax1
+    # global bounding_ax2
+    # global bounding_ax3
+    # global bounding_ax4
+    # global bounding_ax5
+    # global bounding_ax6
+    # global bounding_ax7
+    global zed_pose
+    
+    
+
+    if zed_pose is not None and not np.isnan(msg.data).any():
+        # bounding_ax0.T = fkine.A * sm.SE3(msg.data[0:3])
+        # bounding_ax1.T = fkine.A * sm.SE3(msg.data[3:6])
+        # bounding_ax2.T = fkine.A * sm.SE3(msg.data[6:9])
+        # bounding_ax3.T = fkine.A * sm.SE3(msg.data[9:12])
+        # bounding_ax4.T = fkine.A * sm.SE3(msg.data[12:15])
+        # bounding_ax5.T = fkine.A * sm.SE3(msg.data[15:18])
+        # bounding_ax6.T = fkine.A * sm.SE3(msg.data[18:21])
+        # bounding_ax7.T = fkine.A * sm.SE3(msg.data[21:24])
+        
+        bounding_ax0.T = zed_pose * sm.SE3(msg.data)
+
+
 
 def get_user_input():
     global ax_goal
     global move
     global quit
+    global real_position
+    global send_commands
     while True:
         user_command = input("Command: ").split()
         if len(user_command) == 3:
@@ -342,12 +406,21 @@ def get_user_input():
             ax_goal.T = tmp
             print(f"New T: {ax_goal.T}")
         else:
-            if len(user_command) == 1 and (user_command[0] == "go"):
-                print("GO")
-                move = True
-            elif len(user_command) == 1 and (user_command[0] == 'q'):
-                print("QUIT")
-                quit=True
+            if len(user_command) == 1:
+                if (user_command[0] == "go"):
+                    print("GO")
+                    move = True
+                elif (user_command[0] == 'q'):
+                    print("QUIT")
+                    quit=True
+                elif (user_command[0] == 'r'):
+                    real_position=True
+                    send_commands=True
+                elif (user_command[0] == 's'):
+                    real_position=False
+                    send_commands=False
+                elif (user_command[0] == "stop"):
+                    move = False
         print(f"User input: {user_command}")
 
 def main():
@@ -355,6 +428,8 @@ def main():
     rospy.init_node('anonymous_node', anonymous=True)
     rospy.Subscriber("/rtabmap/odom", Odometry, callback_odom)
     rospy.Subscriber("/joint_states/arm", JointState, callback_arm)
+    # rospy.Subscriber("/zed/bounding_box", Float64MultiArray, callback_zed)
+    rospy.Subscriber("/zed/position", Float64MultiArray, callback_zed)
 
     # Create publishers.  These should be created *once* here in main.
     # global cmd_vel_publisher
@@ -382,29 +457,30 @@ def main():
     global quit
 
     while True:
+        # print("main still going")
         command_array = Float64MultiArray()
         command_array.data = [0.0, 0.0, 0.0]
         gripper_pos_publisher.publish(command_array)
 
         if not quit:
-            twist_msg = Twist()
-            twist_msg.linear.x = send_qd[1]
-            twist_msg.angular.z = send_qd[0]
-            cmd_vel_publisher.publish(twist_msg)
+            # twist_msg = Twist()
+            # twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
+            # twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
+            # cmd_vel_publisher.publish(twist_msg)
 
-            velocity_array = Float64MultiArray()
-            velocity_array.data = send_qd[2:]
-            joint_vel_publisher.publish(velocity_array)
+            # velocity_array = Float64MultiArray()
+            # velocity_array.data = send_qd[2:]
+            # joint_vel_publisher.publish(velocity_array)
+            ...
         else:
-            twist_msg_zeros = Twist()
-            twist_msg_zeros.linear.x = 0.0
-            twist_msg_zeros.angular.z = 0.0
-            cmd_vel_publisher.publish(twist_msg_zeros)
+            # twist_msg_zeros = Twist()
+            # twist_msg_zeros.linear.x = 0.0
+            # twist_msg_zeros.angular.z = 0.0
+            # cmd_vel_publisher.publish(twist_msg_zeros)
 
-            velocity_array = Float64MultiArray()
-            velocity_array.data = np.zeros(6)
-            joint_vel_publisher.publish(velocity_array)
-        # else:
+            # velocity_array = Float64MultiArray()
+            # velocity_array.data = np.zeros(6)
+            # joint_vel_publisher.publish(velocity_array)
             break
 
         rate.sleep()
