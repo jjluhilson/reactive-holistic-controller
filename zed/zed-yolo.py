@@ -64,7 +64,8 @@ def detections_to_custom_box(detections, im0):
         obj.bounding_box_2d = xywh2abcd(xywh, im0.shape)
         obj.label = det.cls
 
-        obj.probability = det.conf
+        # obj.probability = det.conf
+        obj.probability = 0.8
         obj.is_grounded = False
         output.append(obj)
     return output
@@ -165,7 +166,7 @@ def main():
 
     obj_param = sl.ObjectDetectionParameters()
     obj_param.detection_model = sl.OBJECT_DETECTION_MODEL.CUSTOM_BOX_OBJECTS
-    obj_param.enable_tracking = False
+    obj_param.enable_tracking = True
     zed.enable_object_detection(obj_param)
 
     objects = sl.Objects()

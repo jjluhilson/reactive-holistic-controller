@@ -388,6 +388,7 @@ def callback_zed(msg):
         # bounding_ax7.T = fkine.A * sm.SE3(msg.data[21:24])
         
         bounding_ax0.T = zed_pose * sm.SE3(msg.data)
+        # bounding_ax0.T = sm.SE3(0,0,2) * sm.SE3(msg.data)
 
 
 

@@ -60,7 +60,9 @@ def detections_to_custom_box(detections, im0):
         obj.label = det.cls[0]
 
         obj.probability = det.conf
+        # obj.probability = 0.8
         obj.is_grounded = False
+        # 
         output.append(obj)
     return output
 
@@ -106,16 +108,18 @@ def render_2D(image, image_scale, objects, enable_tracking, model):
         x_max = int(bbox[1][0] * image_scale[0])
         y_max = int(bbox[3][1] * image_scale[1])
         
-        # for attribute in dir(obj):
-        #     value = getattr(obj, attribute)
-        #     print(f"{attribute}: {value}")
+        if (obj.raw_label == 77):
+            for attribute in dir(obj):
+                value = getattr(obj, attribute)
+                print(f"{attribute}: {value}")
 
 
         # Draw bounding box
         cv2.rectangle(image, (x_min, y_min), (x_max, y_max), (0, 255, 0, 255), 2)
         print("label raw: ", obj.raw_label, "label: ", label, "position", obj.position, "conf", obj.confidence)
         # Put label and confidence
-        label_text = f"{label} {obj.position_covariance[5]} {obj.confidence:.2f} {obj.position[2]:.2f}"
+        # label_text = f"{label} {obj.position_covariance[5]} {obj.confidence:.2f} {obj.position[2]:.2f}"
+        label_text = f"{label} {obj.confidence:.2f}"
         cv2.putText(image, label_text, (x_min, y_min - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
 
         if enable_tracking and obj.tracking_state:
@@ -164,7 +168,7 @@ def main():
 
     obj_param = sl.ObjectDetectionParameters()
     obj_param.detection_model = sl.OBJECT_DETECTION_MODEL.CUSTOM_BOX_OBJECTS
-    obj_param.enable_tracking = False
+    obj_param.enable_tracking = True
     zed.enable_object_detection(obj_param)
 
     objects = sl.Objects()
