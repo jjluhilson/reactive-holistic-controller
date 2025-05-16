@@ -56,7 +56,7 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
     v, _ = rtb.p_servo(wTe, Tep, 1.5)
 
     v[3:] *= 1.3
-    v[:3] *= 3.0
+    # v[:3] *= 3.0
     
     # The equality contraints - ensure the end effector is moving in the correct path
     Aeq = np.c_[r.jacobe(r.q)[:,2:], np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
@@ -191,6 +191,8 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
     # qd, f, xu, iterations, lagrangian, iact = quadprog.solve_qp(Q, -c, Ain, bin, Aeq, beq, lb=lb, ub=ub)
     # print(f"Found: {qd}, {f}, {xu}, {iterations}, {lagrangian}, {iact}")
 
+    qd = np.concatenate(([0,0], qd))
+    
     if et > 0.5:
         qd *= 0.7 / et
     else:
@@ -274,8 +276,8 @@ def step_robot(r: rtb.ERobot, Tep):
     yaw_region = constraints[4]
     bin2[3] = (constraints[1] - current_orientation[0])/dt
     bin2[4] = (constraints[3] - current_orientation[1])/dt
-    # if (abs(current_yaw_relative) < yaw_region*1.5):
-    #     bin2[5] = (yaw_region - current_yaw_relative)/dt
+    if (abs(current_yaw_relative) < yaw_region*1.5):
+        bin2[5] = (yaw_region - current_yaw_relative)/dt
         
     # lower bound inequality constraints on end-effector orientation
     Ain3 = np.zeros((6, r.n + 6))
@@ -285,8 +287,8 @@ def step_robot(r: rtb.ERobot, Tep):
     
     bin3[3] = -(constraints[0] - current_orientation[0])/dt
     bin3[4] = -(constraints[2] - current_orientation[1])/dt
-    # if (abs(current_yaw_relative) < yaw_region*1.5):
-    #     bin3[5] = -(-yaw_region - current_yaw_relative)/dt
+    if (abs(current_yaw_relative) < yaw_region*1.5):
+        bin3[5] = -(-yaw_region - current_yaw_relative)/dt
     
     # add all the constraints
     Ain = np.vstack([Ain, Ain2, Ain3])
@@ -520,7 +522,6 @@ while not False:
         arrived, qd = step_robot(robot,ax_goal.T)
         # else:
         # arrived, qd = step_robot_no_base(robot,ax_goal.T)
-        # qd = np.concatenate(([0,0], qd))
         # print(qd)
         # qd = np.zeros(8)
         # qd[0] = 0.1
@@ -560,35 +561,35 @@ while not False:
     # counter += 1
     
     # update transform of objects for collision detections    
-    # upper_arm.T = robot.fkine(robot._q, end=robot.links[19]).A * sm.SE3.Rx(np.pi/2) * sm.SE3.Ry(-np.pi/2) * sm.SE3.Ty(0.1762)
-    # zed2.T = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0,0,0.05625) * sm.SE3.Ry(0.025)
-    # gripper.T = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0, -0.12, 0.0105)
-    # main_base.T = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(0,0,0.08)
-    # lower_base.T = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(-0.03,0,0.02)
+    upper_arm.T = robot.fkine(robot._q, end=robot.links[19]).A * sm.SE3.Rx(np.pi/2) * sm.SE3.Ry(-np.pi/2) * sm.SE3.Ty(0.1762)
+    zed2.T = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0,0,0.05625) * sm.SE3.Ry(0.025)
+    gripper.T = robot.fkine(robot._q, end=robot.links[25]).A * sm.SE3(0, -0.12, 0.0105)
+    main_base.T = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(0,0,0.08)
+    lower_base.T = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(-0.03,0,0.02)
     
-    # # perform collision detection
-    # iscollision = robot.links[21].iscollided(upper_arm) or robot.links[22].iscollided(upper_arm) # wrist links with upper arm
-    # if (iscollision):
-    #     print("wrist with upper arm")
+    # perform collision detection
+    iscollision = robot.links[21].iscollided(upper_arm) or robot.links[22].iscollided(upper_arm) # wrist links with upper arm
+    if (iscollision):
+        print("wrist with upper arm")
         
-    # iscollision |= upper_arm.iscollided(zed2) or upper_arm.iscollided(gripper) # gripper / camera with upper arm
-    # if (iscollision):
-    #     print("gripper/camera with upper arm")
+    iscollision |= upper_arm.iscollided(zed2) or upper_arm.iscollided(gripper) # gripper / camera with upper arm
+    if (iscollision):
+        print("gripper/camera with upper arm")
         
-    # iscollision |= robot.links[20].iscollided(zed2) or robot.links[20].iscollided(gripper) # gripper / camera with forearm
-    # if (iscollision):
-    #     print("gripper / camera with forearm")
+    iscollision |= robot.links[20].iscollided(zed2) or robot.links[20].iscollided(gripper) # gripper / camera with forearm
+    if (iscollision):
+        print("gripper / camera with forearm")
         
-    # iscollision |= upper_arm.iscollided(main_base) or upper_arm.iscollided(lower_base) or robot.links[20].iscollided(main_base) or robot.links[20].iscollided(lower_base) or zed2.iscollided(main_base) or zed2.iscollided(lower_base) or gripper.iscollided(main_base) or gripper.iscollided(lower_base) # base with other links
+    iscollision |= upper_arm.iscollided(main_base) or upper_arm.iscollided(lower_base) or robot.links[20].iscollided(main_base) or robot.links[20].iscollided(lower_base) or zed2.iscollided(main_base) or zed2.iscollided(lower_base) or gripper.iscollided(main_base) or gripper.iscollided(lower_base) # base with other links
     
-    # if (iscollision):
-    #     print("base")
-    #     env.add(upper_arm)
-    #     env.add(zed2)
-    #     env.add(gripper)
-    #     env.add(main_base)
-    #     env.add(lower_base)
-    #     break
+    if (iscollision):
+        print("base")
+        env.add(upper_arm)
+        env.add(zed2)
+        env.add(gripper)
+        env.add(main_base)
+        env.add(lower_base)
+        break
     
     
     # print(ax_goal.T)
@@ -632,7 +633,7 @@ while not False:
         # make go from 22 to target (YAW)
         new_yaw = np.arctan2(d1[1], d1[0])
         
-        print(new_yaw)
+        # print(new_yaw)
         # if (current_orientation[2] - np.pi/2) <= -np.pi:
         #     current_yaw = (current_orientation[2] - np.pi/2) + 2*np.pi
         # else:
@@ -662,15 +663,15 @@ while not False:
         
     # print(ax_goal.T, "\n")
     
-    # if (arrived):
-    #     tmp = ax_goal.T
-    #     tmp[0:3, 3] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2),
-    #                                   np.random.uniform(0.1, 1.5, size=1)))
-    #     # tmp[:3, 3] = [2.02557213, -1.1379895, 0.27930938]
-    #     # tmp[2,3] = 1.6
-    #     # tmp[:3,-1] = target_list[counter]
-    #     # counter = counter + 1
-    #     ax_goal.T = tmp
+    if (arrived):
+        tmp = ax_goal.T
+        tmp[0:3, 3] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2),
+                                      np.random.uniform(0.1, 1.5, size=1)))
+        # tmp[:3, 3] = [2.02557213, -1.1379895, 0.27930938]
+        # tmp[2,3] = 1.6
+        # tmp[:3,-1] = target_list[counter]
+        # counter = counter + 1
+        ax_goal.T = tmp
         
     
     # if (arrived):
