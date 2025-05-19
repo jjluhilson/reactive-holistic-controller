@@ -15,12 +15,17 @@ from nav_msgs.msg import Odometry
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64MultiArray
 from geometry_msgs.msg import Twist
+from tf.msg import tfMessage
 
 from pathlib import Path
 
 from amiga import AMIGA
 
-odom = np.zeros(3)
+# odom = np.zeros(3)
+# pose_in_map = np.zeros(3)
+odom = np.eye(4)
+map_to_odom= np.eye(4)
+
 arm_state = np.zeros(6)
 move = False
 quit = False
@@ -343,7 +348,7 @@ def moveToStartPosition(robot):
         return np.zeros(8)
 
 def controller():
-    global odom, arm_state, ax_goal, move, real_position, init
+    global odom, arm_state, ax_goal, move, real_position, init, map_to_odom
 
 
     env = swift.Swift()
@@ -428,9 +433,11 @@ def controller():
     while not quit:
         if (real_position):
             # update robot position to physical position
-            physical_base_position = sm.base.rpy2tr(0, 0, odom[2])
-            # physical_base_position = sm.base.rpy2tr(0, 0, 0)
-            physical_base_position[:3,-1] = [odom[0], odom[1], 0]
+            # physical_base_position = sm.base.rpy2tr(0, 0, odom[2])
+            # physical_base_position[:3,-1] = [odom[0], odom[1], 0]
+            # print("setting")
+            physical_base_position = map_to_odom @ odom
+            # print("set physical position: ", physical_base_position)
             robot._T = physical_base_position
 
             robot.q[2:] = arm_state
@@ -498,6 +505,14 @@ def controller():
 # [ 0.          0.          1.38983107 -1.04834493  1.16104299 -0.11148711
 #  1.37299335  0.80798924]
 
+# [ 0.          0.          1.37864935 -1.03772481  1.18356592 -0.17217048
+#   1.38186204  0.81170958]
+# [[ 0.3823394   0.92402196  0.         -1.43792316]
+#  [-0.92402196  0.3823394   0.         -1.9532973 ]
+#  [ 0.          0.          1.          0.        ]
+#  [ 0.          0.          0.          1.        ]]
+# target 0 0 1
+
         # print("still running")
         # arrived, robot.qd = step_robot(robot,ax_goal.T)
         if move and ((ready and real_position) or not real_position):
@@ -506,7 +521,8 @@ def controller():
             # etBase = np.sum(np.abs(eTepBase[:3, -1]))
         
             # if (etBase > 1.8):
-            # print(robot.q)
+            print(robot.q)
+            print(robot._T)
             arrived, qd = step_robot(robot,ax_goal.T, dt)
             # else:
             #     arrived, qd = step_robot_no_base(robot,ax_goal.T, dt)
@@ -578,14 +594,45 @@ def controller():
     # sys.exit(0)
     # env.hold()
 
+def callback_tf(msg):
+    """Callback function to receive ROS messages."""
+    # global pose_in_map
+
+    # for transform in msg.transforms:
+    #     if transform.header.frame_id == "map" and transform.child_frame_id == "odom":
+    #         pose_in_map[0] = transform.transform.translation.x
+    #         pose_in_map[1] = transform.transform.translation.y
+
+    #         orientation = transform.transform.rotation
+    #         pose_in_map[2] = np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x))
+    #         return
+    
+    global map_to_odom
+
+    for transform in msg.transforms:
+        if transform.header.frame_id == "map" and transform.child_frame_id == "odom":
+            map_to_odom_translation = [transform.transform.translation.x, transform.transform.translation.y, transform.transform.translation.z]
+
+            rotation = sm.UnitQuaternion(transform.transform.rotation.w, (transform.transform.rotation.x, transform.transform.rotation.y, transform.transform.rotation.z)).R
+            map_to_odom_rotation = np.eye(4)
+            map_to_odom_rotation[:3,:3] = rotation
+
+            map_to_odom_rotation[:3,-1] = map_to_odom_translation
+
+            map_to_odom = map_to_odom_rotation
+            return
+
 def callback_odom(msg):
     """Callback function to receive ROS messages."""
     global odom
-    odom[0] = msg.pose.pose.position.x
-    odom[1] = msg.pose.pose.position.y
+    # odom[0] = msg.pose.pose.position.x
+    # odom[1] = msg.pose.pose.position.y
 
     orientation = msg.pose.pose.orientation
-    odom[2] = np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x))
+    # odom[2] = np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x))
+
+    odom = sm.base.rpy2tr(0,0,np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x)))
+    odom[:2,-1] = [msg.pose.pose.position.x, msg.pose.pose.position.y]
 
 
     # rospy.loginfo(f"Received: {msg.pose.pose.position.x}, {msg.pose.pose.position.y}, {msg.pose.pose.orientation.z}")
@@ -659,6 +706,7 @@ def main():
     """Main function to initialize ROS and start the threads."""
     rospy.init_node('anonymous_node', anonymous=True)
     rospy.Subscriber("/rtabmap/odom", Odometry, callback_odom)
+    rospy.Subscriber("/tf", tfMessage, callback_tf)
     rospy.Subscriber("/joint_states/arm", JointState, callback_arm)
     # rospy.Subscriber("/zed/bounding_box", Float64MultiArray, callback_zed)
     rospy.Subscriber("/zed/position", Float64MultiArray, callback_zed)
@@ -695,6 +743,8 @@ def main():
 
         if not quit:
             twist_msg = Twist()
+            # twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
+            # twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
             twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
             twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
             cmd_vel_publisher.publish(twist_msg)
