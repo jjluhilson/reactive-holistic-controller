@@ -516,9 +516,9 @@ while not False:
     #     counter = 0
     
     if (move):
-        wTeBase = robot.fkine(robot.q, end=robot.links[14])
-        eTepBase = np.linalg.inv(wTeBase) @ ax_goal.T
-        etBase = np.sum(np.abs(eTepBase[:3, -1]))
+        # wTeBase = robot.fkine(robot.q, end=robot.links[14])
+        # eTepBase = np.linalg.inv(wTeBase) @ ax_goal.T
+        # etBase = np.sum(np.abs(eTepBase[:3, -1]))
     
         # if (etBase > 1.8):
         arrived, qd = step_robot(robot,ax_goal.T)

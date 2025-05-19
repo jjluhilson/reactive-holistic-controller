@@ -27,6 +27,10 @@ quit = False
 send_qd = np.zeros(8)
 real_position = True
 send_commands = False
+ready = True
+init = False
+
+constraints = [0.7, 0.8, -0.2, 0.2, 0.3] # roll, pitch, yaw
 
 ax_goal = sg.Axes(0.1)
 
@@ -45,7 +49,164 @@ zed_pose = None
 # joint_vel_publisher = None
 # gripper_pos_publisher = None
 
-def step_robot(r: rtb.ERobot, Tep , dt):
+def step_robot_no_base(r: rtb.ERobot, Tep):
+    global constraints
+
+    wTe = r.fkine(r.q)
+
+    eTep = np.linalg.inv(wTe) @ Tep
+
+    # Spatial error
+    et = np.sum(np.abs(eTep[:3, -1]))
+    # et = np.sum(np.abs(eTeplin[:3, -1]))
+
+    # Gain term (lambda) for control minimisation
+    Y = 0.01
+
+    # Quadratic component of objective function
+    Q = np.eye(r.n-2 + 6)
+
+    # Joint velocity component of Q
+    Q[: r.n-2, : r.n-2] *= Y
+    # Q[:2, :2] *= 10.0 / et
+    # if (et > 0.2):
+    #     Q[:2, :2] *= 1.0 / (et - 0.2) # slow the base the closer we get to the target
+    # else:
+    #     Q[:2, :2] *= 1.0 / et + 1e4
+    # Q[:2, :2] *= (1.0 / et + 1) # slow the base the closer we get to the target
+    # Q[:2, :2] *= 1.0 / np.sqrt(et) # slow the base the closer we get to the target
+    # Q[:2, :2] *= 1.0 / np.cbrt(et) # slow the base the closer we get to the target
+    # print(et)
+
+    # Slack component of Q
+    Q[r.n-2 :, r.n-2 :] = (1.0 / et) * np.eye(6)
+
+    v, _ = rtb.p_servo(wTe, Tep, 1.5)
+
+    v[3:] *= 1.3
+    # v[:3] *= 3.0
+    
+    # The equality contraints - ensure the end effector is moving in the correct path
+    Aeq = np.c_[r.jacobe(r.q)[:,2:], np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
+    beq = v.reshape((6,))
+
+    # The inequality constraints for joint limit avoidance
+    Ain = np.zeros((r.n-2 + 6, r.n-2 + 6))
+    bin = np.zeros(r.n-2 + 6)
+
+    # The minimum angle (in radians) in which the joint is allowed to approach
+    # to its limit
+    ps = 0.1
+
+    # The influence angle (in radians) in which the velocity damper
+    # becomes active
+    pi = 0.9
+
+    # Form the joint limit velocity damper
+    Aintmp, bintmp = r.joint_velocity_damper(ps, pi, r.n)
+    Ain[:r.n-2,:r.n-2] = Aintmp[:r.n-2, :r.n-2]
+    bin[:r.n-2] = bintmp[:r.n-2]
+    
+    current_orientation = sm.base.tr2rpy(r.fkine(r.q).A)
+    current_yaw_relative = sm.base.tr2rpy(r.fkine(r.q, include_base=False).A)[2]
+    
+    
+    
+    # upper bound inequality constraints on end-effector orientation
+    Ain2 = np.zeros((6, r.n + 6-2))
+    
+    bin2 = np.full(6, np.inf)
+    
+    Ain2[:, : r.n-2] = r.jacobe(r.q)[:,2:]
+    
+    yaw_region = constraints[4]
+    bin2[3] = (constraints[1] - current_orientation[0])/dt
+    bin2[4] = (constraints[3] - current_orientation[1])/dt
+    # if (abs(current_yaw_relative) < yaw_region*1.5):
+    #     bin2[5] = (yaw_region - current_yaw_relative)/dt
+        
+    # lower bound inequality constraints on end-effector orientation
+    Ain3 = np.zeros((6, r.n-2 + 6))
+    bin3 = np.full(6, np.inf)
+    
+    Ain3[:, : r.n-2] = -r.jacobe(r.q)[:,2:]
+    
+    bin3[3] = -(constraints[0] - current_orientation[0])/dt
+    bin3[4] = -(constraints[2] - current_orientation[1])/dt
+    # if (abs(current_yaw_relative) < yaw_region*1.5):
+    #     bin3[5] = -(-yaw_region - current_yaw_relative)/dt    
+    
+    # add all the constraints
+    Ain = np.vstack([Ain, Ain2, Ain3])
+    bin = np.hstack([bin, bin2, bin3])
+
+    # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
+    c = np.concatenate(
+        (-r.jacobm(r.q, start=r.links[17]).reshape((r.n - 2,)), np.zeros(6))
+    )
+    # c *= np.power(et,2)
+    # c = np.zeros(12)
+    # Singular here is BAD - problem becomes unsolvable
+    
+    # c *= 20
+    # c[3] = 0
+
+    # Get base to face end-effector - changes rotational movement of the base to correct orientation
+    # kε = 0.5
+    # bTe = r.fkine(r.q, include_base=False).A
+    # θε = math.atan2(bTe[1, -1], bTe[0, -1])
+    # ε = kε * θε
+    # c[0] = -ε
+
+    # The lower and upper bounds on the joint velocity and slack variable
+    lb = -np.r_[r.qdlim[2: r.n+2], 10 * np.ones(6)]
+    ub = np.r_[r.qdlim[2: r.n+2], 10 * np.ones(6)]
+    
+    # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
+    qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
+    
+    
+    # x = cp.Variable(len(c))
+    # cpconstraints = [
+    #     Ain @ x <= bin,
+    #     Aeq @ x == beq,
+    #     lb <= x,
+    #     x <= ub
+    # ]
+    # prob = cp.Problem(cp.Minimize(0), cpconstraints)  # Pure feasibility problem
+    # prob.solve()  # Verbose may show solver's infeasibility report
+    # qd = x.value
+    # if prob.status == "infeasible":
+    #     print("Problem is infeasible due to combined constraints.")
+    
+    
+    if qd is None:
+        print("None")
+        global move
+        move=False
+        qd = np.zeros(6)
+        qd[0] = 0.1
+    else:
+        qd = qd[: r.n-2] # extract the joint velocities (remove slack variables)
+    
+    # qd, f, xu, iterations, lagrangian, iact = quadprog.solve_qp(Q, -c, Ain, bin, Aeq, beq, lb=lb, ub=ub)
+    # print(f"Found: {qd}, {f}, {xu}, {iterations}, {lagrangian}, {iact}")
+
+    qd = np.concatenate(([0,0], qd))
+    
+    if et > 0.5:
+        qd *= 0.7 / et
+    else:
+        qd *= 1.4
+    # print("et: ", et)
+    if et < 0.04:
+        return True, qd
+    else:
+        return False, qd
+
+
+def step_robot(r: rtb.ERobot, Tep, dt):
+    global constraints
     wTe = r.fkine(r.q)
 
     eTep = np.linalg.inv(wTe) @ Tep
@@ -62,14 +223,18 @@ def step_robot(r: rtb.ERobot, Tep , dt):
 
     # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
     Q[: r.n, : r.n] *= Y
-    Q[:2, :2] *= 1.0 / et # slow the base the closer we get to the target
+    # if (et > 0.05):
+    #     Q[:2, :2] *= 1.0 / (et - 0.05) # slow the base the closer we get to the target
+    # else:
+    #     Q[:2, :2] *= 1.0 / et + 1e6
+    Q[:2, :2] *= 1.0 / et
 
     # Slack component of Q
     Q[r.n :, r.n :] = (1.0 / et) * np.eye(6)
 
     v, _ = rtb.p_servo(wTe, Tep, 1.5)
 
-    v[3:] *= 1.3
+    v[3:] *= 1.3 # emphasise angular error
 
     # The equality contraints - ensure the end effector is moving in the correct path
     Aeq = np.c_[r.jacobe(r.q), np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
@@ -99,9 +264,9 @@ def step_robot(r: rtb.ERobot, Tep , dt):
     
     Ain2[: r.n, : r.n] = r.jacobe(r.q)
     
-    yaw_region = 0.3
-    bin2[3] = (0.85 - current_orientation[0])/dt
-    bin2[4] = (0.1 - current_orientation[1])/dt
+    yaw_region = constraints[4]
+    bin2[3] = (constraints[1] - current_orientation[0])/dt
+    bin2[4] = (constraints[3] - current_orientation[1])/dt
     if (abs(current_yaw_relative) < yaw_region*1.5):
         bin2[5] = (yaw_region - current_yaw_relative)/dt
         
@@ -111,8 +276,8 @@ def step_robot(r: rtb.ERobot, Tep , dt):
     
     Ain3[: r.n, : r.n] = -r.jacobe(r.q)
     
-    bin3[3] = -(0.65 - current_orientation[0])/dt
-    bin3[4] = -(-0.1 - current_orientation[1])/dt
+    bin3[3] = -(constraints[0] - current_orientation[0])/dt
+    bin3[4] = -(constraints[2] - current_orientation[1])/dt
     if (abs(current_yaw_relative) < yaw_region*1.5):
         bin3[5] = -(-yaw_region - current_yaw_relative)/dt
     
@@ -139,7 +304,12 @@ def step_robot(r: rtb.ERobot, Tep , dt):
     # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
     
-    qd = qd[: r.n] # extract the joint velocities (remove slack variables)
+    if qd is None:
+        # print("None")
+        qd = np.zeros(8)
+        qd[0] = 0.1
+    else:
+        qd = qd[: r.n] # extract the joint velocities (remove slack variables)
     
 
     if et > 0.5:
@@ -152,13 +322,28 @@ def step_robot(r: rtb.ERobot, Tep , dt):
     else:
         return False, qd/5
 
+def inStartPosition(robot):
+    # current_orientation = sm.base.tr2rpy(robot.fkine(robot.q).A)
+    # if (constraints[0] <= current_orientation[0] <= constraints[1]) and (constraints[2] <= current_orientation[1] <= constraints[3]):
+    # if np.abs(current_orientation[0] - (constraints[0] + constraints[1])/2) < 1e-2 and np.abs(current_orientation[1] - (constraints[2] + constraints[3])/2) < 1e-2:
+    if np.abs(np.sum(np.abs(robot.qr) - np.abs(robot.q))) < 1e-2:
+        return True
+    else:
+        return False
+
+def moveToStartPosition(robot):
+    # global move, quit, send_qd, real_position, send_commands
+    global ready, init
+    if not inStartPosition(robot):
+        return np.clip(robot.qr - robot.q, -0.1, 0.1)
+        # env.step(dt)
+    else:
+        ready = True
+        init = False
+        return np.zeros(8)
 
 def controller():
-    global odom
-    global arm_state
-    global ax_goal
-    global move
-    global real_position
+    global odom, arm_state, ax_goal, move, real_position, init
 
 
     env = swift.Swift()
@@ -192,7 +377,7 @@ def controller():
 
     # Behind
     env.set_camera_pose([-2, 3, 0.7], [-2, 0.0, 0.5])
-    wTep = robot.fkine(robot.q) * sm.SE3.Rz(np.pi)
+    wTep = robot.fkine(robot.qr) * sm.SE3.Rz(np.pi)
     wTep.A[:3, :3] = np.diag([-1, 1, -1])
     wTep.A[0, -1] -= 4.0
     wTep.A[2, -1] -= 0.25
@@ -255,43 +440,93 @@ def controller():
 
 
 
-        old_tpos = ax_goal.T[0:3,-1]
+        tpos = ax_goal.T[0:3,-1]
+    
+        pos = robot.fkine(robot._q, end=robot.links[23]).A[0:3,-1]
         
-        old_pos = robot.fkine(robot._q, end=robot.links[23]).A[0:3,-1]
-        
-        old_base_pos = robot.fkine(robot._q, end=robot.links[14]).A[0:3,-1]
+        base_pos = robot.fkine(robot._q, end=robot.links[14]).A[0:3,-1]
         
         # only update this after a change in position of the target
-        if any(old_tpos != old_target[0:3,-1]):
-            d = old_tpos - old_pos
-            d1 = old_tpos - old_base_pos
+        if any(tpos != old_target[0:3,-1]):
+            d = tpos - pos
+            d1 = tpos - base_pos
             new_roll = sm.base.tr2rpy(ax_goal.T)[0]
-            new_pitch = np.arctan2(-d[2], np.sqrt(d[0]**2 + d[1]**2))
+            new_pitch = np.clip(np.arctan2(-d[2], np.sqrt(d[0]**2 + d[1]**2)), constraints[2], constraints[3])
+            # new_pitch = sm.base.tr2rpy(ax_goal.T)[1]
             new_yaw = np.arctan2(d1[1], d1[0])
             # new_yaw = np.arctan2(d[1], d[0])
 
             new_T = sm.base.rpy2tr(new_roll, new_pitch, new_yaw)
-            new_T[0:3,-1] = old_tpos
+            new_T[0:3,-1] = tpos
             ax_goal.T = new_T
             
             old_target = ax_goal.T
             
             print("\nNew target: ", ax_goal.T)
+        else:
+            d1 = tpos - base_pos
+            torientation = sm.base.tr2rpy(ax_goal.T)
+            base_orientation = sm.base.tr2rpy(robot.fkine(robot._q, end=robot.links[14]).A)
+            current_orientation = sm.base.tr2rpy(robot.fkine(robot._q, start=robot.links[22], end=robot.links[23]).A)
+            wrist_pos = robot.fkine(robot._q, end=robot.links[22]).A[0:3,-1]
+            d2 = tpos - wrist_pos
+            # make go from 22 to target (YAW)
+            new_yaw = np.arctan2(d1[1], d1[0])
+            
+            # print(new_yaw)
+            # if (current_orientation[2] - np.pi/2) <= -np.pi:
+            #     current_yaw = (current_orientation[2] - np.pi/2) + 2*np.pi
+            # else:
+            #     current_yaw = (current_orientation[2] - np.pi/2)
+                
+            # if abs(base_orientation[2] - new_yaw) < constraints[4]:
+            #     # new_T = sm.base.rpy2tr(torientation[0], torientation[1], current_yaw)
+            #     new_T = sm.base.rpy2tr(torientation[0], torientation[1], np.arctan2(d2[1], d2[0]))
+            # else:
+            # print(f"\t{(current_orientation[2] - np.pi/2)}")
+            new_T = sm.base.rpy2tr(torientation[0], torientation[1], new_yaw)
+                
+            # print(f"New yaw: {new_yaw}, current_yaw: {current_yaw}")
+            new_T[0:3,-1] = tpos
+            ax_goal.T = new_T
+            
+            old_target = ax_goal.T
+            
+            # print("\nNew target: ", ax_goal.T)
 
 
-
+# [ 0.          0.          1.38983107 -1.04834493  1.16104299 -0.11148711
+#  1.37299335  0.80798924]
 
         # print("still running")
         # arrived, robot.qd = step_robot(robot,ax_goal.T)
-        if move:
+        if move and ((ready and real_position) or not real_position):
+            # wTeBase = robot.fkine(robot.q, end=robot.links[14])
+            # eTepBase = np.linalg.inv(wTeBase) @ ax_goal.T
+            # etBase = np.sum(np.abs(eTepBase[:3, -1]))
+        
+            # if (etBase > 1.8):
+            # print(robot.q)
             arrived, qd = step_robot(robot,ax_goal.T, dt)
-            if not real_position:
-                robot.qd = qd
+            # else:
+            #     arrived, qd = step_robot_no_base(robot,ax_goal.T, dt)
+            #     qd = np.concatenate(([0,0], qd))
         else:
             qd = np.zeros(8)
         
         # print(f"qd: {qd}")
         
+        if (arrived):
+            qd = np.zeros(8)
+            # print("ARRIVED")
+        
+        if not real_position:
+            robot.qd = qd
+        
+        if real_position and init:
+            qd = moveToStartPosition(robot)
+            if np.array_equal(qd, np.zeros(8)):
+                print("Robot is in start position")
         
         # Reset bases
         base_new = robot.fkine(robot._q, start=robot.links[14], end=robot.links[15])
@@ -339,9 +574,6 @@ def controller():
             send_qd = qd
         else:
             send_qd = np.zeros(8)
-        
-        if (arrived):
-            print("ARRIVED")
 
     # sys.exit(0)
     # env.hold()
@@ -393,11 +625,7 @@ def callback_zed(msg):
 
 
 def get_user_input():
-    global ax_goal
-    global move
-    global quit
-    global real_position
-    global send_commands
+    global ax_goal, move, quit, real_position, send_commands, init
     while True:
         user_command = input("Command: ").split()
         if len(user_command) == 3:
@@ -422,6 +650,9 @@ def get_user_input():
                     send_commands=False
                 elif (user_command[0] == "stop"):
                     move = False
+                elif (user_command[0] == "init"):
+                    init = True
+                    ready = False
         print(f"User input: {user_command}")
 
 def main():
@@ -454,8 +685,7 @@ def main():
     # Keep the main thread alive to allow the subscriber to receive messages
     # rospy.spin()
 
-    global send_qd
-    global quit
+    global send_qd, quit
 
     while True:
         # print("main still going")
@@ -464,24 +694,23 @@ def main():
         gripper_pos_publisher.publish(command_array)
 
         if not quit:
-            # twist_msg = Twist()
-            # twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
-            # twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
-            # cmd_vel_publisher.publish(twist_msg)
+            twist_msg = Twist()
+            twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
+            twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
+            cmd_vel_publisher.publish(twist_msg)
 
-            # velocity_array = Float64MultiArray()
-            # velocity_array.data = send_qd[2:]
-            # joint_vel_publisher.publish(velocity_array)
-            ...
+            velocity_array = Float64MultiArray()
+            velocity_array.data = send_qd[2:]
+            joint_vel_publisher.publish(velocity_array)
         else:
-            # twist_msg_zeros = Twist()
-            # twist_msg_zeros.linear.x = 0.0
-            # twist_msg_zeros.angular.z = 0.0
-            # cmd_vel_publisher.publish(twist_msg_zeros)
+            twist_msg_zeros = Twist()
+            twist_msg_zeros.linear.x = 0.0
+            twist_msg_zeros.angular.z = 0.0
+            cmd_vel_publisher.publish(twist_msg_zeros)
 
-            # velocity_array = Float64MultiArray()
-            # velocity_array.data = np.zeros(6)
-            # joint_vel_publisher.publish(velocity_array)
+            velocity_array = Float64MultiArray()
+            velocity_array.data = np.zeros(6)
+            joint_vel_publisher.publish(velocity_array)
             break
 
         rate.sleep()
