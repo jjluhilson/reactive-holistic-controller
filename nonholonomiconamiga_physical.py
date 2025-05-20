@@ -34,8 +34,9 @@ real_position = True
 send_commands = False
 ready = True
 init = False
+set_target = False
 
-constraints = [0.7, 0.8, -0.2, 0.2, 0.3] # roll, pitch, yaw
+constraints = [0.6, 0.9, -0.2, 0.2, 0.3] # roll, pitch, yaw
 
 ax_goal = sg.Axes(0.1)
 
@@ -232,7 +233,7 @@ def step_robot(r: rtb.ERobot, Tep, dt):
     #     Q[:2, :2] *= 1.0 / (et - 0.05) # slow the base the closer we get to the target
     # else:
     #     Q[:2, :2] *= 1.0 / et + 1e6
-    Q[:2, :2] *= 1.0 / et
+    Q[:2, :2] *= 300.0 / et
 
     # Slack component of Q
     Q[r.n :, r.n :] = (1.0 / et) * np.eye(6)
@@ -348,7 +349,7 @@ def moveToStartPosition(robot):
         return np.zeros(8)
 
 def controller():
-    global odom, arm_state, ax_goal, move, real_position, init, map_to_odom
+    global odom, arm_state, ax_goal, move, real_position, init, map_to_odom, set_target
 
 
     env = swift.Swift()
@@ -446,8 +447,10 @@ def controller():
         zed_pose = (robot.fkine(robot.q, end=robot.links[25]).A * sm.SE3(0, 0, 0.14)) @ sm.base.rpy2tr(0,np.pi/10,-np.pi/2)
 
 
-
+        # target 0.08 above aruco
         tpos = ax_goal.T[0:3,-1]
+        if (set_target):
+            tpos = bounding_ax0.T[:3,-1] + [0,0,0.065]
     
         pos = robot.fkine(robot._q, end=robot.links[23]).A[0:3,-1]
         
@@ -521,14 +524,15 @@ def controller():
             # etBase = np.sum(np.abs(eTepBase[:3, -1]))
         
             # if (etBase > 1.8):
-            print(robot.q)
-            print(robot._T)
+            # print(robot.q)
+            # print(robot._T)
             arrived, qd = step_robot(robot,ax_goal.T, dt)
             # else:
             #     arrived, qd = step_robot_no_base(robot,ax_goal.T, dt)
             #     qd = np.concatenate(([0,0], qd))
         else:
             qd = np.zeros(8)
+        # ['-1.58', '-3', '0.71']
         
         # print(f"qd: {qd}")
         
@@ -672,7 +676,7 @@ def callback_zed(msg):
 
 
 def get_user_input():
-    global ax_goal, move, quit, real_position, send_commands, init
+    global ax_goal, move, quit, real_position, send_commands, init, set_target
     while True:
         user_command = input("Command: ").split()
         if len(user_command) == 3:
@@ -700,7 +704,17 @@ def get_user_input():
                 elif (user_command[0] == "init"):
                     init = True
                     ready = False
+                elif (user_command[0] == "set_target"):
+                    set_target = True
+                elif (user_command[0] == "unset_target"):
+                    set_target = False
         print(f"User input: {user_command}")
+
+
+# Behaviour tree - go to a position between target and origin
+# When base start to go back, stop - might change throughout path so only when et < certain value. Maybe instead when the robot passes the target in direction of movement
+# Keep base still, move arm to target (+0.08)
+# Grasp
 
 def main():
     """Main function to initialize ROS and start the threads."""
@@ -717,7 +731,7 @@ def main():
     # global gripper_pos_publisher
     cmd_vel_publisher = rospy.Publisher('cmd_vel', Twist, queue_size=10)
     joint_vel_publisher = rospy.Publisher('/joint_group_vel_controller/command', Float64MultiArray, queue_size=10)
-    gripper_pos_publisher = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
+    # gripper_pos_publisher = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
 
     rate = rospy.Rate(20)
 
@@ -737,16 +751,28 @@ def main():
 
     while True:
         # print("main still going")
-        command_array = Float64MultiArray()
-        command_array.data = [0.0, 0.0, 0.0]
-        gripper_pos_publisher.publish(command_array)
+        # command_array = Float64MultiArray()
+        # command_array.data = [0.0, 0.0, 0.0]
+        # gripper_pos_publisher.publish(command_array)
 
         if not quit:
             twist_msg = Twist()
             # twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
             # twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
-            twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
-            twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
+            if (np.sign(send_qd[1]) == 1):
+                twist_msg.linear.x = np.clip(send_qd[1], 0.004, 1)
+            elif (abs(send_qd[1]) < 1e-3):
+                twist_msg.linear.x = 0
+            else:
+                twist_msg.linear.x = np.clip(send_qd[1], -1, -0.004)
+            
+            if (np.sign(send_qd[0]) == 1):
+                twist_msg.angular.z = np.clip(send_qd[0], 0.01, 1)
+            elif (abs(send_qd[0]) < 1e-3):
+                twist_msg.angular.z = 0
+            else:
+                twist_msg.angular.z = np.clip(send_qd[0], -1, -0.01)
+
             cmd_vel_publisher.publish(twist_msg)
 
             velocity_array = Float64MultiArray()

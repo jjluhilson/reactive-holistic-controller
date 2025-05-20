@@ -49,7 +49,7 @@ class AMIGA(Robot):
         )
         
         # Transform tool from gripper
-        self.grippers[0].tool = SE3(0.2, 0, 0)
+        self.grippers[0].tool = SE3(0.15, 0, 0)
 
 
         # print("Links: ", links)
@@ -62,7 +62,8 @@ class AMIGA(Robot):
         
         
         # self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, 0, 0, 1]) # actual ready position
-        self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, np.pi/12, np.pi/2, 0.8]) # actual ready position
+        # self.qr = np.array([0, 0, np.pi/2, -3*np.pi/4, np.pi*0.67, np.pi/12, np.pi/2, 0.8]) # actual ready position
+        self.qr = np.array([0, 0, np.pi/2, -np.pi/2, np.pi*0.67, -np.pi/6, np.pi/2, 0.8]) # actual ready position
         # self.qr = np.array([0, 0, np.pi/2 * 1.4, -3*np.pi/4 * 0.76, np.pi*0.67 * 1.1, np.pi/12 * 1.33, np.pi/2 * 0.65, 0.7 * 1.2]) # actual ready position
         
         self.qz = np.zeros(8)
