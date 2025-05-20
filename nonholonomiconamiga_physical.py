@@ -21,8 +21,6 @@ from pathlib import Path
 
 from amiga import AMIGA
 
-# odom = np.zeros(3)
-# pose_in_map = np.zeros(3)
 odom = np.eye(4)
 map_to_odom= np.eye(4)
 
@@ -41,21 +39,10 @@ constraints = [0.6, 0.9, -0.2, 0.2, 0.3] # roll, pitch, yaw
 ax_goal = sg.Axes(0.1)
 
 bounding_ax0 = sg.Axes(0.1)
-# bounding_ax1 = sg.Axes(0.1)
-# bounding_ax2 = sg.Axes(0.1)
-# bounding_ax3 = sg.Axes(0.1)
-# bounding_ax4 = sg.Axes(0.1)
-# bounding_ax5 = sg.Axes(0.1)
-# bounding_ax6 = sg.Axes(0.1)
-# bounding_ax7 = sg.Axes(0.1)
 
 zed_pose = None
 
-# cmd_vel_publisher = None
-# joint_vel_publisher = None
-# gripper_pos_publisher = None
-
-def step_robot_no_base(r: rtb.ERobot, Tep):
+def step_robot_no_base(r: rtb.ERobot, Tep, dt):
     global constraints
 
     wTe = r.fkine(r.q)
@@ -74,15 +61,6 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
 
     # Joint velocity component of Q
     Q[: r.n-2, : r.n-2] *= Y
-    # Q[:2, :2] *= 10.0 / et
-    # if (et > 0.2):
-    #     Q[:2, :2] *= 1.0 / (et - 0.2) # slow the base the closer we get to the target
-    # else:
-    #     Q[:2, :2] *= 1.0 / et + 1e4
-    # Q[:2, :2] *= (1.0 / et + 1) # slow the base the closer we get to the target
-    # Q[:2, :2] *= 1.0 / np.sqrt(et) # slow the base the closer we get to the target
-    # Q[:2, :2] *= 1.0 / np.cbrt(et) # slow the base the closer we get to the target
-    # print(et)
 
     # Slack component of Q
     Q[r.n-2 :, r.n-2 :] = (1.0 / et) * np.eye(6)
@@ -128,8 +106,6 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
     yaw_region = constraints[4]
     bin2[3] = (constraints[1] - current_orientation[0])/dt
     bin2[4] = (constraints[3] - current_orientation[1])/dt
-    # if (abs(current_yaw_relative) < yaw_region*1.5):
-    #     bin2[5] = (yaw_region - current_yaw_relative)/dt
         
     # lower bound inequality constraints on end-effector orientation
     Ain3 = np.zeros((6, r.n-2 + 6))
@@ -138,9 +114,7 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
     Ain3[:, : r.n-2] = -r.jacobe(r.q)[:,2:]
     
     bin3[3] = -(constraints[0] - current_orientation[0])/dt
-    bin3[4] = -(constraints[2] - current_orientation[1])/dt
-    # if (abs(current_yaw_relative) < yaw_region*1.5):
-    #     bin3[5] = -(-yaw_region - current_yaw_relative)/dt    
+    bin3[4] = -(constraints[2] - current_orientation[1])/dt  
     
     # add all the constraints
     Ain = np.vstack([Ain, Ain2, Ain3])
@@ -150,19 +124,6 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
     c = np.concatenate(
         (-r.jacobm(r.q, start=r.links[17]).reshape((r.n - 2,)), np.zeros(6))
     )
-    # c *= np.power(et,2)
-    # c = np.zeros(12)
-    # Singular here is BAD - problem becomes unsolvable
-    
-    # c *= 20
-    # c[3] = 0
-
-    # Get base to face end-effector - changes rotational movement of the base to correct orientation
-    # kε = 0.5
-    # bTe = r.fkine(r.q, include_base=False).A
-    # θε = math.atan2(bTe[1, -1], bTe[0, -1])
-    # ε = kε * θε
-    # c[0] = -ε
 
     # The lower and upper bounds on the joint velocity and slack variable
     lb = -np.r_[r.qdlim[2: r.n+2], 10 * np.ones(6)]
@@ -170,20 +131,6 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
     
     # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
-    
-    
-    # x = cp.Variable(len(c))
-    # cpconstraints = [
-    #     Ain @ x <= bin,
-    #     Aeq @ x == beq,
-    #     lb <= x,
-    #     x <= ub
-    # ]
-    # prob = cp.Problem(cp.Minimize(0), cpconstraints)  # Pure feasibility problem
-    # prob.solve()  # Verbose may show solver's infeasibility report
-    # qd = x.value
-    # if prob.status == "infeasible":
-    #     print("Problem is infeasible due to combined constraints.")
     
     
     if qd is None:
@@ -194,9 +141,6 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
         qd[0] = 0.1
     else:
         qd = qd[: r.n-2] # extract the joint velocities (remove slack variables)
-    
-    # qd, f, xu, iterations, lagrangian, iact = quadprog.solve_qp(Q, -c, Ain, bin, Aeq, beq, lb=lb, ub=ub)
-    # print(f"Found: {qd}, {f}, {xu}, {iterations}, {lagrangian}, {iact}")
 
     qd = np.concatenate(([0,0], qd))
     
@@ -229,10 +173,6 @@ def step_robot(r: rtb.ERobot, Tep, dt):
 
     # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
     Q[: r.n, : r.n] *= Y
-    # if (et > 0.05):
-    #     Q[:2, :2] *= 1.0 / (et - 0.05) # slow the base the closer we get to the target
-    # else:
-    #     Q[:2, :2] *= 1.0 / et + 1e6
     Q[:2, :2] *= 300.0 / et
 
     # Slack component of Q
@@ -322,27 +262,21 @@ def step_robot(r: rtb.ERobot, Tep, dt):
         qd *= 0.7 / et
     else:
         qd *= 1.4
-    # print("et: ", et)
     if et < 0.04:
         return True, qd/5
     else:
         return False, qd/5
 
 def inStartPosition(robot):
-    # current_orientation = sm.base.tr2rpy(robot.fkine(robot.q).A)
-    # if (constraints[0] <= current_orientation[0] <= constraints[1]) and (constraints[2] <= current_orientation[1] <= constraints[3]):
-    # if np.abs(current_orientation[0] - (constraints[0] + constraints[1])/2) < 1e-2 and np.abs(current_orientation[1] - (constraints[2] + constraints[3])/2) < 1e-2:
-    if np.abs(np.sum(np.abs(robot.qr) - np.abs(robot.q))) < 1e-2:
+    if np.abs(np.sum(np.abs(robot.qr - robot.q))) < 1e-2:
         return True
     else:
         return False
 
 def moveToStartPosition(robot):
-    # global move, quit, send_qd, real_position, send_commands
     global ready, init
     if not inStartPosition(robot):
         return np.clip(robot.qr - robot.q, -0.1, 0.1)
-        # env.step(dt)
     else:
         ready = True
         init = False
@@ -354,8 +288,6 @@ def controller():
 
     env = swift.Swift()
     env.launch(realtime=False)
-    # env.launch(realtime=True, headless=True)
-    # env.launch()
 
     env.add(ax_goal)
 
@@ -363,17 +295,9 @@ def controller():
     env.add(temp_ax)
 
     env.add(bounding_ax0)
-    # env.add(bounding_ax1)
-    # env.add(bounding_ax2)
-    # env.add(bounding_ax3)
-    # env.add(bounding_ax4)
-    # env.add(bounding_ax5)
-    # env.add(bounding_ax6)
-    # env.add(bounding_ax7)
 
     robot = AMIGA()
     robot.q = robot.qr
-    # env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
     env.add(robot)
 
     #print(robot)
@@ -390,10 +314,6 @@ def controller():
     wTep = wTep * sm.SE3.Rx(-np.pi/2 - 0.7361725877128066)
     ax_goal.T = wTep
     env.step()
-
-    # Make the target move, set its velocity
-    # ax_goal.v = np.array([0.0, 0.05, 0.01, 0.0, 0.0, 0.0])
-    # ax_goal.v = np.array([0.0, -0.187, 0.0, 0.0, 0.0, 0.0])
 
 
     file_path = Path().absolute()
@@ -429,16 +349,10 @@ def controller():
     )
 
     old_target = ax_goal.T
-    # counter = False
 
     while not quit:
         if (real_position):
-            # update robot position to physical position
-            # physical_base_position = sm.base.rpy2tr(0, 0, odom[2])
-            # physical_base_position[:3,-1] = [odom[0], odom[1], 0]
-            # print("setting")
             physical_base_position = map_to_odom @ odom
-            # print("set physical position: ", physical_base_position)
             robot._T = physical_base_position
 
             robot.q[2:] = arm_state
@@ -446,8 +360,6 @@ def controller():
         global zed_pose
         zed_pose = (robot.fkine(robot.q, end=robot.links[25]).A * sm.SE3(0, 0, 0.14)) @ sm.base.rpy2tr(0,np.pi/10,-np.pi/2)
 
-
-        # target 0.08 above aruco
         tpos = ax_goal.T[0:3,-1]
         if (set_target):
             tpos = bounding_ax0.T[:3,-1] + [0,0,0.065]
@@ -462,9 +374,7 @@ def controller():
             d1 = tpos - base_pos
             new_roll = sm.base.tr2rpy(ax_goal.T)[0]
             new_pitch = np.clip(np.arctan2(-d[2], np.sqrt(d[0]**2 + d[1]**2)), constraints[2], constraints[3])
-            # new_pitch = sm.base.tr2rpy(ax_goal.T)[1]
             new_yaw = np.arctan2(d1[1], d1[0])
-            # new_yaw = np.arctan2(d[1], d[0])
 
             new_T = sm.base.rpy2tr(new_roll, new_pitch, new_yaw)
             new_T[0:3,-1] = tpos
@@ -476,69 +386,21 @@ def controller():
         else:
             d1 = tpos - base_pos
             torientation = sm.base.tr2rpy(ax_goal.T)
-            base_orientation = sm.base.tr2rpy(robot.fkine(robot._q, end=robot.links[14]).A)
-            current_orientation = sm.base.tr2rpy(robot.fkine(robot._q, start=robot.links[22], end=robot.links[23]).A)
-            wrist_pos = robot.fkine(robot._q, end=robot.links[22]).A[0:3,-1]
-            d2 = tpos - wrist_pos
-            # make go from 22 to target (YAW)
             new_yaw = np.arctan2(d1[1], d1[0])
-            
-            # print(new_yaw)
-            # if (current_orientation[2] - np.pi/2) <= -np.pi:
-            #     current_yaw = (current_orientation[2] - np.pi/2) + 2*np.pi
-            # else:
-            #     current_yaw = (current_orientation[2] - np.pi/2)
-                
-            # if abs(base_orientation[2] - new_yaw) < constraints[4]:
-            #     # new_T = sm.base.rpy2tr(torientation[0], torientation[1], current_yaw)
-            #     new_T = sm.base.rpy2tr(torientation[0], torientation[1], np.arctan2(d2[1], d2[0]))
-            # else:
-            # print(f"\t{(current_orientation[2] - np.pi/2)}")
             new_T = sm.base.rpy2tr(torientation[0], torientation[1], new_yaw)
                 
-            # print(f"New yaw: {new_yaw}, current_yaw: {current_yaw}")
             new_T[0:3,-1] = tpos
             ax_goal.T = new_T
             
             old_target = ax_goal.T
-            
-            # print("\nNew target: ", ax_goal.T)
 
-
-# [ 0.          0.          1.38983107 -1.04834493  1.16104299 -0.11148711
-#  1.37299335  0.80798924]
-
-# [ 0.          0.          1.37864935 -1.03772481  1.18356592 -0.17217048
-#   1.38186204  0.81170958]
-# [[ 0.3823394   0.92402196  0.         -1.43792316]
-#  [-0.92402196  0.3823394   0.         -1.9532973 ]
-#  [ 0.          0.          1.          0.        ]
-#  [ 0.          0.          0.          1.        ]]
-# target 0 0 1
-
-        # print("still running")
-        # arrived, robot.qd = step_robot(robot,ax_goal.T)
         if move and ((ready and real_position) or not real_position):
-            # wTeBase = robot.fkine(robot.q, end=robot.links[14])
-            # eTepBase = np.linalg.inv(wTeBase) @ ax_goal.T
-            # etBase = np.sum(np.abs(eTepBase[:3, -1]))
-        
-            # if (etBase > 1.8):
-            # print(robot.q)
-            # print(robot._T)
             arrived, qd = step_robot(robot,ax_goal.T, dt)
-            # else:
-            #     arrived, qd = step_robot_no_base(robot,ax_goal.T, dt)
-            #     qd = np.concatenate(([0,0], qd))
         else:
             qd = np.zeros(8)
-        # ['-1.58', '-3', '0.71']
-        
-        # print(f"qd: {qd}")
         
         if (arrived):
             qd = np.zeros(8)
-            # print("ARRIVED")
         
         if not real_position:
             robot.qd = qd
@@ -586,7 +448,6 @@ def controller():
             move = False
 
         env.step(dt)
-        # print("t: ", env.sim_time, "qd: ", robot.qd, "\n")
 
         global send_qd
         global send_commands
@@ -595,21 +456,8 @@ def controller():
         else:
             send_qd = np.zeros(8)
 
-    # sys.exit(0)
-    # env.hold()
-
 def callback_tf(msg):
     """Callback function to receive ROS messages."""
-    # global pose_in_map
-
-    # for transform in msg.transforms:
-    #     if transform.header.frame_id == "map" and transform.child_frame_id == "odom":
-    #         pose_in_map[0] = transform.transform.translation.x
-    #         pose_in_map[1] = transform.transform.translation.y
-
-    #         orientation = transform.transform.rotation
-    #         pose_in_map[2] = np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x))
-    #         return
     
     global map_to_odom
 
@@ -629,49 +477,25 @@ def callback_tf(msg):
 def callback_odom(msg):
     """Callback function to receive ROS messages."""
     global odom
-    # odom[0] = msg.pose.pose.position.x
-    # odom[1] = msg.pose.pose.position.y
 
     orientation = msg.pose.pose.orientation
-    # odom[2] = np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x))
 
     odom = sm.base.rpy2tr(0,0,np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x)))
     odom[:2,-1] = [msg.pose.pose.position.x, msg.pose.pose.position.y]
 
-
-    # rospy.loginfo(f"Received: {msg.pose.pose.position.x}, {msg.pose.pose.position.y}, {msg.pose.pose.orientation.z}")
-
 def callback_arm(msg):
     global arm_state
-    # print(f"Received: {msg.position}")
-    # arm_state = msg.position
     arm_state = [msg.position[2], msg.position[1], msg.position[0], msg.position[3], msg.position[4], msg.position[5]]
     
 def callback_zed(msg):
     global bounding_ax0
-    # global bounding_ax1
-    # global bounding_ax2
-    # global bounding_ax3
-    # global bounding_ax4
-    # global bounding_ax5
-    # global bounding_ax6
-    # global bounding_ax7
     global zed_pose
     
     
 
     if zed_pose is not None and not np.isnan(msg.data).any():
-        # bounding_ax0.T = fkine.A * sm.SE3(msg.data[0:3])
-        # bounding_ax1.T = fkine.A * sm.SE3(msg.data[3:6])
-        # bounding_ax2.T = fkine.A * sm.SE3(msg.data[6:9])
-        # bounding_ax3.T = fkine.A * sm.SE3(msg.data[9:12])
-        # bounding_ax4.T = fkine.A * sm.SE3(msg.data[12:15])
-        # bounding_ax5.T = fkine.A * sm.SE3(msg.data[15:18])
-        # bounding_ax6.T = fkine.A * sm.SE3(msg.data[18:21])
-        # bounding_ax7.T = fkine.A * sm.SE3(msg.data[21:24])
         
         bounding_ax0.T = zed_pose * sm.SE3(msg.data)
-        # bounding_ax0.T = sm.SE3(0,0,2) * sm.SE3(msg.data)
 
 
 
@@ -710,28 +534,18 @@ def get_user_input():
                     set_target = False
         print(f"User input: {user_command}")
 
-
-# Behaviour tree - go to a position between target and origin
-# When base start to go back, stop - might change throughout path so only when et < certain value. Maybe instead when the robot passes the target in direction of movement
-# Keep base still, move arm to target (+0.08)
-# Grasp
-
 def main():
     """Main function to initialize ROS and start the threads."""
     rospy.init_node('anonymous_node', anonymous=True)
     rospy.Subscriber("/rtabmap/odom", Odometry, callback_odom)
     rospy.Subscriber("/tf", tfMessage, callback_tf)
     rospy.Subscriber("/joint_states/arm", JointState, callback_arm)
-    # rospy.Subscriber("/zed/bounding_box", Float64MultiArray, callback_zed)
     rospy.Subscriber("/zed/position", Float64MultiArray, callback_zed)
 
     # Create publishers.  These should be created *once* here in main.
-    # global cmd_vel_publisher
-    # global joint_vel_publisher
-    # global gripper_pos_publisher
     cmd_vel_publisher = rospy.Publisher('cmd_vel', Twist, queue_size=10)
     joint_vel_publisher = rospy.Publisher('/joint_group_vel_controller/command', Float64MultiArray, queue_size=10)
-    # gripper_pos_publisher = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
+    gripper_pos_publisher = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
 
     rate = rospy.Rate(20)
 
@@ -744,16 +558,12 @@ def main():
     input_thread.daemon = True  # Make the thread exit when the main program exits.
     input_thread.start()
 
-    # Keep the main thread alive to allow the subscriber to receive messages
-    # rospy.spin()
-
     global send_qd, quit
 
     while True:
-        # print("main still going")
-        # command_array = Float64MultiArray()
-        # command_array.data = [0.0, 0.0, 0.0]
-        # gripper_pos_publisher.publish(command_array)
+        command_array = Float64MultiArray()
+        command_array.data = [0.0, 0.0, 0.0]
+        gripper_pos_publisher.publish(command_array)
 
         if not quit:
             twist_msg = Twist()
