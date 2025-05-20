@@ -10,6 +10,7 @@ import rospy
 import threading
 import signal
 import sys
+import time
 
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import JointState
@@ -20,6 +21,8 @@ from tf.msg import tfMessage
 from pathlib import Path
 
 from amiga import AMIGA
+
+robot = AMIGA()
 
 odom = np.eye(4)
 map_to_odom= np.eye(4)
@@ -33,6 +36,9 @@ send_commands = False
 ready = True
 init = False
 set_target = False
+send_gripper = 0.0
+grabbed = False
+return_pos = np.zeros(3)
 
 constraints = [0.6, 0.9, -0.2, 0.2, 0.3] # roll, pitch, yaw
 
@@ -272,6 +278,21 @@ def inStartPosition(robot):
         return True
     else:
         return False
+    
+def grab():
+    global send_gripper, init, set_target, ready, grabbed
+    send_gripper = 2.0
+    time.sleep(2)
+    init = True
+    ready = False
+    set_target = False
+    grabbed = True
+    
+def release():
+    global send_gripper, grabbed
+    send_gripper = 0.0
+    time.sleep(2)
+    grabbed = False
 
 def moveToStartPosition(robot):
     global ready, init
@@ -283,7 +304,7 @@ def moveToStartPosition(robot):
         return np.zeros(8)
 
 def controller():
-    global odom, arm_state, ax_goal, move, real_position, init, map_to_odom, set_target
+    global odom, arm_state, ax_goal, move, real_position, init, map_to_odom, set_target, robot, return_pos, grabbed
 
 
     env = swift.Swift()
@@ -296,7 +317,7 @@ def controller():
 
     env.add(bounding_ax0)
 
-    robot = AMIGA()
+    # robot = AMIGA()
     robot.q = robot.qr
     env.add(robot)
 
@@ -363,6 +384,8 @@ def controller():
         tpos = ax_goal.T[0:3,-1]
         if (set_target):
             tpos = bounding_ax0.T[:3,-1] + [0,0,0.065]
+        if (arrived and grabbed):
+            tpos = return_pos
     
         pos = robot.fkine(robot._q, end=robot.links[23]).A[0:3,-1]
         
@@ -397,6 +420,7 @@ def controller():
         if move and ((ready and real_position) or not real_position):
             arrived, qd = step_robot(robot,ax_goal.T, dt)
         else:
+            arrived = False
             qd = np.zeros(8)
         
         if (arrived):
@@ -455,6 +479,10 @@ def controller():
             send_qd = qd
         else:
             send_qd = np.zeros(8)
+        if (arrived and ready and grabbed):
+            release()
+        elif (arrived and not grabbed and set_target):
+            grab()
 
 def callback_tf(msg):
     """Callback function to receive ROS messages."""
@@ -500,7 +528,7 @@ def callback_zed(msg):
 
 
 def get_user_input():
-    global ax_goal, move, quit, real_position, send_commands, init, set_target
+    global ax_goal, move, quit, real_position, send_commands, init, set_target, robot, return_pos
     while True:
         user_command = input("Command: ").split()
         if len(user_command) == 3:
@@ -532,6 +560,11 @@ def get_user_input():
                     set_target = True
                 elif (user_command[0] == "unset_target"):
                     set_target = False
+                elif (user_command[0] == "pick"):
+                    set_target = True
+                    # return_pos = robot.fkine(robot.q, end=robot.links[14]).A[:3,-1]
+                    return_pos = [-1, -0.3, 1]
+
         print(f"User input: {user_command}")
 
 def main():
@@ -558,11 +591,11 @@ def main():
     input_thread.daemon = True  # Make the thread exit when the main program exits.
     input_thread.start()
 
-    global send_qd, quit
+    global send_qd, send_gripper, quit
 
     while True:
         command_array = Float64MultiArray()
-        command_array.data = [0.0, 0.0, 0.0]
+        command_array.data = np.full(3, send_gripper)
         gripper_pos_publisher.publish(command_array)
 
         if not quit:
