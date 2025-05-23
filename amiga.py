@@ -49,7 +49,7 @@ class AMIGA(Robot):
         )
         
         # Transform tool from gripper
-        self.grippers[0].tool = SE3(0.15, -0.03, 0)
+        self.grippers[0].tool = SE3(0.18, 0, 0)
 
 
         # print("Links: ", links)

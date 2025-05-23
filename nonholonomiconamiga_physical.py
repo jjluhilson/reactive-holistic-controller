@@ -12,9 +12,12 @@ import signal
 import sys
 import time
 
+import json
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import String
+from robotiq_3f_gripper_articulated_msgs.msg import Robotiq3FGripperRobotInput
 from geometry_msgs.msg import Twist
 from tf.msg import tfMessage
 
@@ -36,17 +39,19 @@ send_commands = False
 ready = True
 init = False
 set_target = False
+target = '1'
 send_gripper = 0.0
 grabbed = False
 return_pos = np.zeros(3)
 
-constraints = [0.6, 0.9, -0.2, 0.2, 0.3] # roll, pitch, yaw
+constraints = [0.6, 0.9, -0.2, 0.2, 0.85] # roll, pitch, yaw
 
 ax_goal = sg.Axes(0.1)
 
 bounding_ax0 = sg.Axes(0.1)
 
 zed_pose = None
+markers = None
 
 def step_robot_no_base(r: rtb.ERobot, Tep, dt):
     global constraints
@@ -151,10 +156,10 @@ def step_robot_no_base(r: rtb.ERobot, Tep, dt):
     qd = np.concatenate(([0,0], qd))
     
     if et > 0.5:
-        qd *= 0.7 / et
-    else:
-        qd *= 1.4
-    # print("et: ", et)
+        qd *= 0.5 / et
+    
+    qd = qd / 2 # scaling for physical system
+    
     if et < 0.04:
         return True, qd
     else:
@@ -179,7 +184,9 @@ def step_robot(r: rtb.ERobot, Tep, dt):
 
     # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
     Q[: r.n, : r.n] *= Y
-    Q[:2, :2] *= 300.0 / et
+    # Q[:2, :2] *= 300.0 / et
+    Q[0, 0] *= 1.0 / et
+    Q[1, 1] *= 300.0 / et
 
     # Slack component of Q
     Q[r.n :, r.n :] = (1.0 / et) * np.eye(6)
@@ -263,15 +270,15 @@ def step_robot(r: rtb.ERobot, Tep, dt):
     else:
         qd = qd[: r.n] # extract the joint velocities (remove slack variables)
     
-
     if et > 0.5:
-        qd *= 0.7 / et
-    else:
-        qd *= 1.4
+        qd *= 0.5 / et
+    
+    qd = qd / 2 # scaling for physical system
+    
     if et < 0.04:
-        return True, qd/5
+        return True, qd
     else:
-        return False, qd/5
+        return False, qd
 
 def inStartPosition(robot):
     if np.abs(np.sum(np.abs(robot.qr - robot.q))) < 1e-2:
@@ -280,19 +287,23 @@ def inStartPosition(robot):
         return False
     
 def grab():
-    global send_gripper, init, set_target, ready, grabbed
+    global send_gripper, init, set_target, ready, grabbed, target
     send_gripper = 2.0
     time.sleep(2)
     init = True
     ready = False
-    set_target = False
+    target = '2'
+    # set_target = False
     grabbed = True
     
 def release():
-    global send_gripper, grabbed
+    global send_gripper, grabbed, init, ready
     send_gripper = 0.0
     time.sleep(2)
     grabbed = False
+    init = True
+    ready = False
+    move = False
 
 def moveToStartPosition(robot):
     global ready, init
@@ -304,7 +315,7 @@ def moveToStartPosition(robot):
         return np.zeros(8)
 
 def controller():
-    global odom, arm_state, ax_goal, move, real_position, init, map_to_odom, set_target, robot, return_pos, grabbed
+    global odom, arm_state, ax_goal, move, real_position, init, map_to_odom, set_target, robot, return_pos, grabbed, zed_pose, markers
 
 
     env = swift.Swift()
@@ -321,7 +332,7 @@ def controller():
     robot.q = robot.qr
     env.add(robot)
 
-    #print(robot)
+    # print(robot)
 
     arrived = False
     dt = 0.025
@@ -378,12 +389,19 @@ def controller():
 
             robot.q[2:] = arm_state
 
-        global zed_pose
-        zed_pose = (robot.fkine(robot.q, end=robot.links[25]).A * sm.SE3(0, 0, 0.14)) @ sm.base.rpy2tr(0,np.pi/10,-np.pi/2)
+        # zed_pose = (robot.fkine(robot.q, end=robot.links[25]).A * sm.SE3(0, 0, 0.14)) @ sm.base.rpy2tr(0,np.pi/10,-np.pi/2)
+        zed_pose = robot.fkine(robot.q, end=robot.grippers[0].links[4]) # zed2_left_camera_frame
 
         tpos = ax_goal.T[0:3,-1]
-        if (set_target):
-            tpos = bounding_ax0.T[:3,-1] + [0,0,0.065]
+        if (set_target and target and markers is not None):
+            # tpos = bounding_ax0.T[:3,-1] + [0,0,0.066]
+            if target in markers:
+                target_pose = zed_pose * sm.SE3(markers[target])
+                if not grabbed:
+                    tpos = target_pose.A[:3,-1] + [0,0,0.066]
+                elif grabbed:
+                    tpos = target_pose.A[:3,-1] + [0,0,0.08]
+                # print("new tpos: ", tpos)
         if (arrived and grabbed):
             tpos = return_pos
     
@@ -405,7 +423,7 @@ def controller():
             
             old_target = ax_goal.T
             
-            print("\nNew target: ", ax_goal.T)
+            # print("\nNew target: ", ax_goal.T)
         else:
             d1 = tpos - base_pos
             torientation = sm.base.tr2rpy(ax_goal.T)
@@ -515,20 +533,25 @@ def callback_arm(msg):
     global arm_state
     arm_state = [msg.position[2], msg.position[1], msg.position[0], msg.position[3], msg.position[4], msg.position[5]]
     
+def callback_gripper(msg):
+    # print("msg: ", msg.gSTA)
+    if (msg.gSTA == 0x00):
+        print("in progress")
+    elif (msg.gSTA == 0x03):
+        print("Successful move")
+    elif (msg.gSTA == 0x01):
+        print("partially blocked move")
+    elif (msg.gSTA == 0x02):
+        print("fully blocked move")
+
 def callback_zed(msg):
-    global bounding_ax0
-    global zed_pose
-    
-    
+    global bounding_ax0, zed_pose
+    global markers
 
-    if zed_pose is not None and not np.isnan(msg.data).any():
-        
-        bounding_ax0.T = zed_pose * sm.SE3(msg.data)
-
-
+    markers = json.loads(msg.data) # loads markers in in dictionary form
 
 def get_user_input():
-    global ax_goal, move, quit, real_position, send_commands, init, set_target, robot, return_pos
+    global ax_goal, move, quit, real_position, send_commands, init, set_target, robot, return_pos, target
     while True:
         user_command = input("Command: ").split()
         if len(user_command) == 3:
@@ -562,18 +585,21 @@ def get_user_input():
                     set_target = False
                 elif (user_command[0] == "pick"):
                     set_target = True
-                    # return_pos = robot.fkine(robot.q, end=robot.links[14]).A[:3,-1]
-                    return_pos = [-1, -0.3, 1]
+                    target = '1'
+                    return_pos = robot.fkine(robot.q, end=robot.links[14]).A[:3,-1]
+                    # return_pos = [-1, -0.3, 1]
+                    return_pos[2] = robot.fkine(robot.q).A[2,-1]
 
         print(f"User input: {user_command}")
 
 def main():
     """Main function to initialize ROS and start the threads."""
-    rospy.init_node('anonymous_node', anonymous=True)
+    rospy.init_node('controller_node', anonymous=True)
     rospy.Subscriber("/rtabmap/odom", Odometry, callback_odom)
     rospy.Subscriber("/tf", tfMessage, callback_tf)
     rospy.Subscriber("/joint_states/arm", JointState, callback_arm)
-    rospy.Subscriber("/zed/position", Float64MultiArray, callback_zed)
+    rospy.Subscriber("/robotiq_3f_gripper_modbus_tcp_node/input", Robotiq3FGripperRobotInput, callback_gripper)
+    rospy.Subscriber("/zed/position", String, callback_zed)
 
     # Create publishers.  These should be created *once* here in main.
     cmd_vel_publisher = rospy.Publisher('cmd_vel', Twist, queue_size=10)
@@ -593,28 +619,30 @@ def main():
 
     global send_qd, send_gripper, quit
 
+    cmd_vel_min = [0.02, 0.01] # 0.01, 0.008
+
     while True:
-        command_array = Float64MultiArray()
-        command_array.data = np.full(3, send_gripper)
-        gripper_pos_publisher.publish(command_array)
+        # command_array = Float64MultiArray()
+        # command_array.data = np.full(3, send_gripper)
+        # gripper_pos_publisher.publish(command_array)
 
         if not quit:
             twist_msg = Twist()
             # twist_msg.linear.x = np.clip(send_qd[1] * (np.power(np.e,-100 * abs(send_qd[1]))+1),-1,1)
             # twist_msg.angular.z = np.clip(send_qd[0] * (2*np.power(np.e,-100 * abs(send_qd[0]))+1),-1,1)
             if (np.sign(send_qd[1]) == 1):
-                twist_msg.linear.x = np.clip(send_qd[1], 0.004, 1)
+                twist_msg.linear.x = np.clip(send_qd[1], cmd_vel_min[1], 1)
             elif (abs(send_qd[1]) < 1e-3):
                 twist_msg.linear.x = 0
             else:
-                twist_msg.linear.x = np.clip(send_qd[1], -1, -0.004)
+                twist_msg.linear.x = np.clip(send_qd[1], -1, -cmd_vel_min[1])
             
             if (np.sign(send_qd[0]) == 1):
-                twist_msg.angular.z = np.clip(send_qd[0], 0.01, 1)
+                twist_msg.angular.z = np.clip(send_qd[0], cmd_vel_min[0], 1)
             elif (abs(send_qd[0]) < 1e-3):
                 twist_msg.angular.z = 0
             else:
-                twist_msg.angular.z = np.clip(send_qd[0], -1, -0.01)
+                twist_msg.angular.z = np.clip(send_qd[0], -1, -cmd_vel_min[0])
 
             cmd_vel_publisher.publish(twist_msg)
 

@@ -9,7 +9,9 @@ import sys
 import threading
 
 import rospy
-from std_msgs.msg import Float64MultiArray
+# from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import String
+import json
 
 quit = False
 
@@ -102,28 +104,38 @@ def detect_aruco_with_zed(zed_image, marker_size, camera_params):
     return detected_markers
 
 def detection(zed, runtime_parameters, image, camera_params):
-    position = None
+    detections = None
     # Grab a new frame
     if zed.grab(runtime_parameters) == sl.ERROR_CODE.SUCCESS:
         # Retrieve left image
         zed.retrieve_image(image, sl.VIEW.LEFT)
         
-        marker_size = 0.075
+        # marker_size = 0.075
+        marker_size = 0.080
 
         # Detect markers
         markers = detect_aruco_with_zed(image, marker_size, camera_params)
         # print(f"Markers: {markers} \n\n\n")
         if len(markers) > 0:
+            # print(markers)
+            detections = {}
             for marker in markers:
-                if (marker['id'] == 0):
-                    position = [marker['position_3d'][2], -marker['position_3d'][0], -marker['position_3d'][1]]
+                # if (marker['id'] == 0):
+                position = [marker['position_3d'][2], -marker['position_3d'][0], -marker['position_3d'][1]]
+                # detection = {
+                #     "id": int(marker['id']),
+                #     "position": position
+                # }
+                # detections.append(detection)
+                detections[str(marker['id'])] = position
+        # print(detections, "\n\n\n")
 
-    return position
+    return detections
 
 
 def main():
     rospy.init_node('object_position', anonymous=True)
-    pos_publisher = rospy.Publisher("/zed/position", Float64MultiArray, queue_size=10)
+    pos_publisher = rospy.Publisher("/zed/position", String, queue_size=10)
 
     rate = rospy.Rate(10)
 
@@ -151,12 +163,15 @@ def main():
     camera_params = zed.get_camera_information().camera_configuration.calibration_parameters
 
     while not rospy.is_shutdown():
-        position = detection(zed, runtime_parameters, image, camera_params)
-        if position is not None:
-            pos_array = Float64MultiArray()
-            pos_array.data = position
-            pos_publisher.publish(pos_array)
-            rospy.loginfo(f"Published position array: {position}")
+        detections = detection(zed, runtime_parameters, image, camera_params)
+        # if detections is not None:
+        print(detections)
+        # pos_array = Float64MultiArray()
+        # pos_array.data = position
+        pos_publisher.publish(json.dumps(detections))
+        rospy.loginfo(f"Published detections: {detections}")
+        # else:
+        #     pos_publisher.publish(json.dumps({}))
 
         rate.sleep()
 
