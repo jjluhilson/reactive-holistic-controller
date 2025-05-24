@@ -656,6 +656,7 @@ while not False:
     
         # if (etBase > 1.8):
         arrived, qd = step_robot_physical(robot,ax_goal.T,dt)
+        counter = counter+1
         # qd = np.zeros(8)
         # qd[6] = 0.1
         # qd[:2] = 2*qd[:2]*np.power(np.e,-50*np.power(qd[:2],2)) + qd[:2]
@@ -817,7 +818,7 @@ while not False:
     
     
             
-    counter = counter + 1
+    # counter = counter + 1
     if (counter == 2000):
         current_time = time.time()
         time_elapsed = current_time - start_time
