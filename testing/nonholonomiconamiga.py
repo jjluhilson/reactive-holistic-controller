@@ -500,8 +500,8 @@ env.launch(realtime=False, browser=None)
 ax_goal = sg.Axes(0.1)
 env.add(ax_goal)
 
-tmp_ax = sg.Axes(0.1)
-env.add(tmp_ax)
+# tmp_ax = sg.Axes(0.1)
+# env.add(tmp_ax)
 
 robot = AMIGA()
 robot.q = robot.qr
@@ -614,11 +614,11 @@ else:
     
 
 
-robot._T = np.array([[ 0.3823394 ,  0.92402196 , 0.      ,   -1.43792316],
-[-0.92402196 , 0.3823394  , 0.     ,    -1.9532973 ],
-[ 0.      ,    0.      ,    1.   ,       0.        ],
-[ 0.      ,    0.     ,     0.  ,        1.        ]])
-robot.q[:2] = 0
+# robot._T = np.array([[ 0.3823394 ,  0.92402196 , 0.      ,   -1.43792316],
+# [-0.92402196 , 0.3823394  , 0.     ,    -1.9532973 ],
+# [ 0.      ,    0.      ,    1.   ,       0.        ],
+# [ 0.      ,    0.     ,     0.  ,        1.        ]])
+# robot.q[:2] = 0
 
 counter = 0
 start_time = time.time()
@@ -697,12 +697,12 @@ while not False:
     # tmp = tmp @ sm.base.rpy2tr(np.pi/2,0,0)
     # tmp[:3,-1] += 0.
     # tmp = robot.fkine(robot.q, end=robot.grippers[0].links[4])
-    if (not move):
-        tmp = robot.fkine(robot.q)
-    else:
-        tmp = robot.fkine(robot.q) @ sm.SE3(0.1, 0, 0)
+    # if (not move):
+    #     tmp = robot.fkine(robot.q)
+    # else:
+    #     tmp = robot.fkine(robot.q) @ sm.SE3(0.1, 0, 0)
 
-    tmp_ax.T = tmp
+    # tmp_ax.T = tmp
     # print(robot.grippers[0].links[4], "\n\n\n")
     # print(dir(robot.grippers[0].links[4]), "\n\n\n")
     # print(robot.grippers[0].links[4]._T, "\n\n\n")

@@ -1,0 +1,15 @@
+digraph my_behavior_tree {
+ordering=out;
+graph [fontname="times-roman"];
+node [fontname="times-roman"];
+edge [fontname="times-roman"];
+sequence [label="Ⓜ sequence", shape=box, style=filled, fillcolor=orange, fontsize=9, fontcolor=black];
+check_battery [label="check_battery", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+sequence -> check_battery;
+open_gripper [label="open_gripper", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+sequence -> open_gripper;
+approach_object [label="approach_object", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+sequence -> approach_object;
+close_gripper [label="close_gripper", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+sequence -> close_gripper;
+}
