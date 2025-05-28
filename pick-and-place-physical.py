@@ -269,7 +269,7 @@ def create_tree():
     search_and_move_place.add_children([SearchForTarget("2", [0,0,0.08]), RobotReach()])
     
     place_task = py_trees.composites.Sequence("Place Task", memory=True)
-    place_task.add_children([SetTargetPosition([-0.22, -0.31, 0.7]), search_and_move_place, RobotReach(), OpenGripper(), RobotRetreat(-0.1, 0, 0.02), RobotReach()])
+    place_task.add_children([SetTargetPosition([-0.22, -0.31, 0.7]), search_and_move_place, OpenGripper(), RobotRetreat(-0.1, 0, 0.02), RobotReach()])
     
     # Assemble tree
     root.add_children([robot_ready, pick_task, place_task])

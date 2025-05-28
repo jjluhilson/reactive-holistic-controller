@@ -468,7 +468,7 @@ robot.q = robot.qr
 # env.add(robot, robot_alpha=0.5, collision_alpha=0.5)
 env.add(robot)
 
-print(robot)
+# print(robot)
 
 arrived = False
 dt = 0.025
