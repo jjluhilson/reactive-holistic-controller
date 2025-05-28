@@ -450,8 +450,8 @@ def moveToStartPosition(robot):
         
  
 env = swift.Swift()
-env.launch(realtime=False, browser=None)
-# env.launch(realtime=True, headless=True)
+# env.launch(realtime=False, browser=None)
+env.launch(realtime=False, headless=True)
 # env.launch()
 
 ax_goal = sg.Axes(0.1)
@@ -578,7 +578,6 @@ else:
 # robot.q[:2] = 0
 
 counter = 0
-start_time = time.time()
 while not False:
     # print(robot.grippers[0].tool)
 
@@ -613,6 +612,8 @@ while not False:
     
         # if (etBase > 1.8):
         arrived, qd = step_robot_physical(robot,ax_goal.T,dt)
+        if (counter == 0):
+            start_time = time.time()
         counter = counter+1
         # qd = np.zeros(8)
         # qd[6] = 0.1
