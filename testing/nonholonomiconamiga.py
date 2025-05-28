@@ -7,8 +7,6 @@ import quadprog
 import numpy as np
 import math
 from pathlib import Path
-from scipy.optimize import linprog
-import cvxpy as cp
 
 import threading
 import time
@@ -259,53 +257,12 @@ def step_robot_no_base(r: rtb.ERobot, Tep):
     qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
     
     
-    # x = cp.Variable(len(c))
-    # cpconstraints = [
-    #     Ain @ x <= bin,
-    #     Aeq @ x == beq,
-    #     lb <= x,
-    #     x <= ub
-    # ]
-    # prob = cp.Problem(cp.Minimize(0), cpconstraints)  # Pure feasibility problem
-    # prob.solve()  # Verbose may show solver's infeasibility report
-    # qd = x.value
-    # if prob.status == "infeasible":
-    #     print("Problem is infeasible due to combined constraints.")
-    
-    
     if qd is None:
         print("None")
         global move
         move=False
         qd = np.zeros(6)
         qd[0] = 0.1
-        
-        finite_mask = np.isfinite(bin)
-        Ain_finite = Ain[finite_mask]
-        bin_finite = bin[finite_mask]
-        res = linprog(c=np.zeros(Ain.shape[1]), A_ub=Ain_finite, b_ub=bin_finite)
-        if res.status == 2:
-            print("Inequality constraints are infeasible!")
-            
-        if np.linalg.matrix_rank(Aeq) != np.linalg.matrix_rank(np.column_stack((Aeq, beq))):
-            print("Equality constraints are infeasible!")
-            
-        eigenvalues = np.linalg.eigvals(Q)
-        if not np.all(eigenvalues >= -1e-10):  # Small tolerance for numerical errors
-            print("Q is not positive semi-definite!")
-            
-        x = cp.Variable(len(c))
-        constraints = [
-            Ain @ x <= bin,
-            Aeq @ x == beq,
-            lb <= x,
-            x <= ub
-        ]
-        prob = cp.Problem(cp.Minimize(0), constraints)  # Pure feasibility problem
-        prob.solve(verbose=True)  # Verbose may show solver's infeasibility report
-
-        if prob.status == "infeasible":
-            print("Problem is infeasible due to combined constraints.")
     else:
         qd = qd[: r.n-2] # extract the joint velocities (remove slack variables)
     
@@ -792,17 +749,17 @@ while not False:
         
     # print(ax_goal.T, "\n")
     
-    # if (arrived):
-    #     tmp = ax_goal.T
-    #     # tmp[0:3, 3] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2),
-    #     #                               np.random.uniform(0.1, 1.5, size=1)))
-    #     tmp[0:3, 3] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2),
-    #                                   [1.0]))
-    #     # tmp[:3, 3] = [2.02557213, -1.1379895, 0.27930938]
-    #     # tmp[2,3] = 1.6
-    #     # tmp[:3,-1] = target_list[counter]
-    #     # counter = counter + 1
-    #     ax_goal.T = tmp
+    if (arrived):
+        tmp = ax_goal.T
+        # tmp[0:3, 3] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2),
+        #                               np.random.uniform(0.1, 1.5, size=1)))
+        tmp[0:3, 3] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2),
+                                      [1.0]))
+        # tmp[:3, 3] = [2.02557213, -1.1379895, 0.27930938]
+        # tmp[2,3] = 1.6
+        # tmp[:3,-1] = target_list[counter]
+        # counter = counter + 1
+        ax_goal.T = tmp
         
     
     # if (arrived):

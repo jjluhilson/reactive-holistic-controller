@@ -1,0 +1,435 @@
+from controller import Controller
+from amiga import AMIGA
+
+import numpy as np
+import py_trees
+import rospy
+
+import threading
+import time
+import spatialmath as sm
+
+import json
+from nav_msgs.msg import Odometry
+from sensor_msgs.msg import JointState
+from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import String
+from robotiq_3f_gripper_articulated_msgs.msg import Robotiq3FGripperRobotInput
+from geometry_msgs.msg import Twist
+from tf.msg import tfMessage
+
+arrived_lock = threading.Lock()
+send_qd_lock = threading.Lock()
+
+robot = AMIGA()
+
+controller = Controller(robot, realtime=False)
+
+
+def callback_tf(msg, blackboard):
+    """Callback function to receive ROS messages."""
+
+    for transform in msg.transforms:
+        if transform.header.frame_id == "map" and transform.child_frame_id == "odom":
+            map_to_odom_translation = [transform.transform.translation.x, transform.transform.translation.y, transform.transform.translation.z]
+
+            rotation = sm.UnitQuaternion(transform.transform.rotation.w, (transform.transform.rotation.x, transform.transform.rotation.y, transform.transform.rotation.z)).R
+            map_to_odom = np.eye(4)
+            map_to_odom[:3,:3] = rotation
+
+            map_to_odom[:3,-1] = map_to_odom_translation
+
+            blackboard.set("map_to_odom", map_to_odom)
+            return
+
+def callback_odom(msg, blackboard):
+    """Callback function to receive ROS messages."""
+
+    orientation = msg.pose.pose.orientation
+
+    odom = sm.base.rpy2tr(0,0,np.arctan2(2.0 * (orientation.z * orientation.w + orientation.x * orientation.y) , - 1.0 + 2.0 * (orientation.w * orientation.w + orientation.x * orientation.x)))
+    odom[:2,-1] = [msg.pose.pose.position.x, msg.pose.pose.position.y]
+    
+    blackboard.set("odom", odom)
+
+def callback_arm(msg, blackboard):
+    blackboard.set("arm_state", [msg.position[2], msg.position[1], msg.position[0], msg.position[3], msg.position[4], msg.position[5]])
+    
+def callback_gripper(msg, blackboard):
+    blackboard.set("gripper_status", msg.gSTA)
+
+def callback_zed(msg, blackboard):
+    blackboard.set("markers", json.loads(msg.data)) # loads markers in in dictionary form
+
+
+# Condition - is the robot in a suitable ready position
+class IsRobotReady(py_trees.behaviour.Behaviour):
+    def __init__(self):
+        super().__init__(name="Ready")
+
+    def update(self):
+        ready = controller.in_start_position()
+
+        if ready:
+            return py_trees.common.Status.SUCCESS
+        else:
+            return py_trees.common.Status.FAILURE
+
+# Makes the robot become ready
+class RobotReady(py_trees.behaviour.Behaviour):
+    def __init__(self):
+        super().__init__(name="Robot Ready")
+        self.blackboard = self.attach_blackboard_client(name="Robot Ready")
+        self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
+
+    def update(self):
+        if controller.in_start_position():
+            return py_trees.common.Status.SUCCESS
+        else:
+            if blackboard.get("robot_action") != "init":
+                blackboard.set("robot_action", "init")
+            return py_trees.common.Status.RUNNING
+
+# Updates the target with the approximate position of the target. Prevents race conditions in the parallel block
+class SetTargetPosition(py_trees.behaviour.Behaviour):
+    def __init__(self, position, name="Target Search"):
+        super().__init__(name=name)
+        self.position = position
+
+    def update(self):
+        if self.position is not None:
+            tmp = controller.ax_goal.T
+            tmp[:3,-1] = self.position
+            controller.ax_goal.T = tmp
+            
+            arrived_lock.acquire()
+            controller.arrived = False
+            arrived_lock.release()
+        
+        return py_trees.common.Status.SUCCESS # used in a parallel node
+    
+# Updates the target with that of the desired marker
+class SearchForTarget(py_trees.behaviour.Behaviour):
+    def __init__(self, id, offset_position=None, name="Target Search"):
+        super().__init__(name=name)
+        self.blackboard = self.attach_blackboard_client(name=name)
+        # self.blackboard.register_key(key="target_id", access=py_trees.common.Access.READ)
+        self.blackboard.register_key(key="markers", access=py_trees.common.Access.READ)
+        self.id = id
+        self.offset_position = offset_position
+
+    def update(self):
+        markers = self.blackboard.get("markers")
+        
+        if markers is not None and self.id in markers:
+            tmp = (robot.fkine(robot.q, end=robot.grippers[0].links[4]) * sm.SE3(markers[self.id]) * sm.SE3(self.offset_position[0],self.offset_position[1],0)).A
+            if self.offset_position is not None:
+                tmp[2,-1] += self.offset_position[2]
+            controller.ax_goal.T = tmp
+            
+            arrived_lock.acquire()
+            controller.arrived = False
+            arrived_lock.release()
+        
+        return py_trees.common.Status.RUNNING # running in parallel
+
+# Makes the robot target one that enables it to retreat
+class RobotRetreat(py_trees.behaviour.Behaviour):
+    def __init__(self, x, y, z):
+        super().__init__(name="Robot Retreat")
+        self.x = x
+        self.y = y
+        self.z = z
+
+    def update(self):
+        print("retreating")
+        tmp = robot.fkine(robot.q) @ sm.SE3(self.x, self.y, self.z)
+        controller.ax_goal.T = tmp
+        
+        # Require updating this when re-setting the target, else the behaviour tree exits
+        arrived_lock.acquire()
+        controller.arrived = False
+        arrived_lock.release()
+        
+        return py_trees.common.Status.SUCCESS
+        
+class RobotRetreatAndRestoreTarget(py_trees.composites.Sequence):
+    def __init__(self, name):
+        super().__init__(name=name, memory=True)
+        self.old_goal = None
+
+    def initialise(self):
+        self.old_goal = controller.ax_goal.T
+    
+    def terminate(self, new_status):
+        print("terminate")
+        controller.ax_goal.T = self.old_goal
+        
+        arrived_lock.acquire()
+        controller.arrived = False
+        arrived_lock.release()
+        
+# Makes the robot move to the target using the controller
+class RobotReach(py_trees.behaviour.Behaviour):
+    def __init__(self, name="Robot Reach"):
+        super().__init__(name=name)
+        self.blackboard = self.attach_blackboard_client(name=name)
+
+    def update(self):
+        if controller.failed:
+            return py_trees.common.Status.FAILURE
+        
+        arrived_lock.acquire()
+        arrived = controller.arrived
+        arrived_lock.release()
+        
+        if arrived:
+            blackboard.set("robot_action", "idle")
+            return py_trees.common.Status.SUCCESS
+        else:
+            if blackboard.get("robot_action") != "move_to_target":
+                blackboard.set("robot_action", "move_to_target")
+            return py_trees.common.Status.RUNNING
+        
+# Grabs the target object
+class CloseGripper(py_trees.behaviour.Behaviour):
+    def __init__(self, name="Close Gripper"):
+        super().__init__(name=name)
+        self.blackboard = self.attach_blackboard_client(name=name)
+        self.blackboard.register_key(key="send_gripper", access=py_trees.common.Access.WRITE)
+        self.blackboard.register_key(key="gripper_status", access=py_trees.common.Access.READ)
+        self.pub_time = None
+
+    def initialise(self):
+        print("Closing Gripper")
+        blackboard.set("send_gripper", 2.0)
+        # publish ROS message
+        self.pub_time = time.time()
+        
+    def update(self):
+        # 2 second grab delay
+        if time.time() - self.pub_time >= 2.0:
+            sta = blackboard.get("gripper_status")
+            if sta == 0x01 or sta == 0x02:
+                return py_trees.common.Status.SUCCESS
+            else:
+                return py_trees.common.Status.FAILURE
+        else:
+            return py_trees.common.Status.RUNNING
+        
+# Opens the gripper
+class OpenGripper(py_trees.behaviour.Behaviour):
+    def __init__(self, name="Open Gripper"):
+        super().__init__(name=name)
+        self.blackboard = self.attach_blackboard_client(name="Open Gripper")
+        self.blackboard.register_key(key="send_gripper", access=py_trees.common.Access.WRITE)
+        self.pub_time = None
+
+    def initialise(self):
+        print("Opening Gripper")
+        blackboard.set("send_gripper", 0.0)
+        # publish ROS message
+        self.pub_time = time.time()
+        
+    def update(self):
+        # 2 second grab delay
+        if time.time() - self.pub_time >= 2.0:
+            return py_trees.common.Status.SUCCESS
+        else:
+            return py_trees.common.Status.RUNNING
+
+def create_tree():
+    # Root node
+    root = py_trees.composites.Sequence("Root", memory=True)
+     
+    # Get robot into initialisation position
+    robot_ready = RobotReady()
+    
+    # Pick sequence
+    # Grab
+    grab = py_trees.composites.Selector("Grab", memory=True)
+    
+    retreat_restore = RobotRetreatAndRestoreTarget("Reposition Grab")
+    retreat_restore.add_children([RobotRetreat(-0.3, 0, 0.02), RobotReach(), OpenGripper()])
+    
+    grab_recovery = py_trees.composites.Sequence("Grab Recovery", memory=True)
+    grab_recovery.add_children([retreat_restore, RobotReach()])
+    grab_recovery_fail = py_trees.decorators.SuccessIsFailure("Grab Recovery Decorator", grab_recovery)
+    grab.add_children([CloseGripper(), grab_recovery_fail])
+    retry_grab = py_trees.decorators.Retry(name="Retry Grab", child=grab, num_failures=2)
+    
+    search_and_move_pick = py_trees.composites.Parallel("Pick Search and Move", policy=py_trees.common.ParallelPolicy.SuccessOnOne())
+    search_and_move_pick.add_children([SearchForTarget("1", [0,0,0.066]), RobotReach()])
+    
+    pick_task = py_trees.composites.Sequence("Pick Task", memory=True)
+    pick_task.add_children([SetTargetPosition([-0.33, -3.4, 0.7]), search_and_move_pick, retry_grab, RobotRetreat(-0.1, 0, 0.02), RobotReach()])
+    
+    # Place sequence
+    search_and_move_place = py_trees.composites.Parallel("Place Search and Move", policy=py_trees.common.ParallelPolicy.SuccessOnOne())
+    search_and_move_place.add_children([SearchForTarget("2", [0,0,0.08]), RobotReach()])
+    
+    place_task = py_trees.composites.Sequence("Place Task", memory=True)
+    place_task.add_children([SetTargetPosition([-0.22, -0.31, 0.7]), search_and_move_place, RobotReach(), OpenGripper(), RobotRetreat(-0.1, 0, 0.02), RobotReach()])
+    
+    # Assemble tree
+    root.add_children([robot_ready, pick_task, place_task])
+    
+    return py_trees.trees.BehaviourTree(root)
+
+
+def run_bt(tree, blackboard):
+    while blackboard.get("running"):
+        tree.tick()
+        if (tree.root.status != py_trees.common.Status.RUNNING):
+            blackboard.set("running", False)
+            print(f"Finishing with status {tree.root.status}")
+            break
+        time.sleep(0.1)  # 10 Hz
+
+
+def control_loop(blackboard):
+    while blackboard.get("running"):
+        action = blackboard.get("robot_action")
+        enabled = blackboard.get("robot_enabled")
+        
+        # Update position to match the physical robot's position
+        if blackboard.exists("map_to_odom") and blackboard.exists("odom"):
+            physical_base_position = blackboard.get("map_to_odom") @ blackboard.get("odom")
+            robot._T = physical_base_position
+        if blackboard.exists("arm_state"):
+            robot.q[2:] = blackboard.get("arm_state")
+        
+        
+        # Stay idle
+        if action == "idle" or not enabled:
+            qd = np.zeros(8)
+            send_qd_lock.acquire()
+            blackboard.set("send_qd", qd)
+            send_qd_lock.release()
+            controller.step_env()
+        # Move to ready position
+        elif action == "init":
+            qd = controller.move_to_start_position()
+            if qd is not None:
+                send_qd_lock.acquire()
+                blackboard.set("send_qd", qd)
+                send_qd_lock.release()
+            if not controller.step_env():
+                blackboard.set("robot_action", "idle")
+        # Move to assigned target  
+        elif action == "move_to_target":
+            arrived_lock.acquire()
+            qd = controller.step_robot()
+            arrived_lock.release()
+            if qd is not None:
+                send_qd_lock.acquire()
+                blackboard.set("send_qd", qd)
+                send_qd_lock.release()
+            if not controller.step_env():
+                blackboard.set("robot_action", "idle")
+        else:
+            qd = np.zeros(8)
+            send_qd_lock.acquire()
+            blackboard.set("send_qd", qd)
+            send_qd_lock.release()
+            controller.step_env()
+    
+    qd = np.zeros(8)
+    send_qd_lock.acquire()
+    blackboard.set("send_qd", qd)
+    send_qd_lock.release()
+    controller.step_env()
+    
+    controller.hold_env()
+
+
+def get_user_input(blackboard):
+    while True:
+        user_command = input("Command: ").split()
+        if len(user_command) == 1:
+            if user_command[0] == "go":
+                blackboard.set("robot_enabled", True)
+            elif user_command[0] == "stop":
+                blackboard.set("robot_enabled", False)
+            elif user_command[0] == "q":
+                blackboard.set("running", False)
+
+
+
+if __name__ == "__main__":
+    print("Starting behavior tree and control loop...")
+    robot.q[2:] = robot.qr[2:] * 1.2 # to prevent accidental pre-firing of ready
+    
+    blackboard = py_trees.blackboard.Blackboard()
+    blackboard.set("robot_action", "idle")
+    blackboard.set("running", True)
+    blackboard.set("robot_enabled", False)
+    blackboard.set("send_qd", np.zeros(8))
+    blackboard.set("send_gripper", 0.0)
+    blackboard.set("markers", None)
+    blackboard.set("gripper_status", None)
+    
+    # Create ROS subscribers
+    rospy.init_node('controller_node', anonymous=True)
+    rospy.Subscriber("/rtabmap/odom", Odometry, callback_odom, callback_args=blackboard)
+    rospy.Subscriber("/tf", tfMessage, callback_tf, callback_args=blackboard)
+    rospy.Subscriber("/joint_states/arm", JointState, callback_arm, callback_args=blackboard)
+    rospy.Subscriber("/robotiq_3f_gripper_modbus_tcp_node/input", Robotiq3FGripperRobotInput, callback_gripper, callback_args=blackboard)
+    rospy.Subscriber("/zed/position", String, callback_zed, callback_args=blackboard)
+    
+    # Create ROS publishers
+    cmd_vel_publisher = rospy.Publisher('cmd_vel', Twist, queue_size=10)
+    joint_vel_publisher = rospy.Publisher('/joint_group_vel_controller/command', Float64MultiArray, queue_size=10)
+    gripper_pos_publisher = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
+    # Publisher frequency
+    rate = rospy.Rate(20)
+    
+    
+    input_thread = threading.Thread(target=get_user_input, args=(blackboard,), daemon=True)
+    input_thread.start()
+    
+    controller_thread = threading.Thread(target=control_loop, args=(blackboard,), daemon=True)
+    controller_thread.start()
+
+    # Create and start behavior tree thread
+    bt = create_tree()
+    bt_thread = threading.Thread(target=run_bt, args=(bt,blackboard,), daemon=True)
+    bt_thread.start()
+    
+    cmd_vel_min = [0.02, 0.01] # Z rot, X tr
+
+    while not rospy.is_shutdown():
+        send_gripper = blackboard.get("send_gripper")
+        
+        command_array = Float64MultiArray()
+        command_array.data = np.full(3, send_gripper)
+        gripper_pos_publisher.publish(command_array)
+        
+        twist_msg = Twist()
+        
+        send_qd_lock.acquire()
+        qd = blackboard.get("send_qd")
+        send_qd_lock.release()
+        
+        
+        if (np.sign(qd[1]) == 1):
+            twist_msg.linear.x = np.clip(qd[1], cmd_vel_min[1], 1)
+        elif (abs(qd[1]) < 1e-3):
+            twist_msg.linear.x = 0
+        else:
+            twist_msg.linear.x = np.clip(qd[1], -1, -cmd_vel_min[1])
+        
+        if (np.sign(qd[0]) == 1):
+            twist_msg.angular.z = np.clip(qd[0], cmd_vel_min[0], 1)
+        elif (abs(qd[0]) < 1e-3):
+            twist_msg.angular.z = 0
+        else:
+            twist_msg.angular.z = np.clip(qd[0], -1, -cmd_vel_min[0])
+
+        cmd_vel_publisher.publish(twist_msg)
+
+        velocity_array = Float64MultiArray()
+        velocity_array.data = qd[2:]
+        joint_vel_publisher.publish(velocity_array)
+
+        rate.sleep()
