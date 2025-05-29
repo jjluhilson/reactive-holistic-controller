@@ -212,9 +212,11 @@ class Controller():
             if et > 0.5:
                 qd *= 0.5 / et
             
-            qd = qd / 2 # scaling for physical system
+            # qd = qd / 2 # scaling for physical system
+            qd[:2] /= 2
             
             if et < 0.04:
+                print("ARRIVED")
                 self.arrived = True
             else:
                 self.arrived = False

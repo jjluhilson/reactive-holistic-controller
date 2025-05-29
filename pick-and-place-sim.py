@@ -225,7 +225,7 @@ def create_search_and_move_with_retries(id,  grasp_offset=[0,0,0], name="Pick Se
 
 def create_search_and_move(id,  grasp_offset=[0,0,0], name="Pick Search and Move Before"):
     search = SearchForTarget(id, grasp_offset, name=name.split()[0] + " Search Before")
-    move = RobotReach(timeout=10, timeout_success=True)
+    move = RobotReach(timeout=2, timeout_success=True)
     node = py_trees.composites.Parallel(name, policy=py_trees.common.ParallelPolicy.SuccessOnOne())
     node.add_children([search, move])
     return node
@@ -252,7 +252,7 @@ def create_tree():
     
     # Pick sequence
     pick_task = py_trees.composites.Sequence("Pick Task", memory=True)
-    pick_task.add_children([SetTargetPosition([-0.33, -3.4, 0.7]), create_search_and_move("1", [-0.35,0,0.066], name="Pick Search and Move"), create_search_and_move_with_retries("1", [0.015,0,0.066], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.1, 0, 0.02]), RobotReach(timeout=5, timeout_success=True)])
+    pick_task.add_children([SetTargetPosition([-0.33, -3.4, 0.7]), create_search_and_move("1", [-0.3,0,0.066], name="Pick Search and Move"), create_search_and_move_with_retries("1", [-0.015,0,0.066], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.1, 0, 0.02]), RobotReach(timeout=5, timeout_success=True)])
     
     # Place sequence    
     place_task = py_trees.composites.Sequence("Place Task", memory=True)
