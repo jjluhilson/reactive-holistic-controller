@@ -10,11 +10,11 @@ from pathlib import Path
 from amiga import AMIGA
 
 class Controller():
-    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.6, 0.9, -0.2, 0.2, 0.3], realtime=True): # load in the robot and create the environment
+    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.6, 0.9, -0.2, 0.2, 0.3], realtime=True, headless=False): # load in the robot and create the environment
         
         # create the Swift environment
         self.env = swift.Swift()
-        self.env.launch(realtime=realtime)
+        self.env.launch(realtime=realtime, headless=headless)
         
         # create the goal axes
         self.ax_goal = sg.Axes(0.1)
@@ -31,6 +31,7 @@ class Controller():
         self.constraints = constraints
         self.arrived = False
         self.failed = False
+        self.old_tpos = np.zeros(3)
         
         # create the collision detection objects
         file_path = Path().absolute() # for this to work, the script MUST be run from within the reactive-holistic-controller subdirectory
@@ -100,14 +101,24 @@ class Controller():
         
         d_e = tpos - pos
         d_b = tpos - base_pos
-        
-        new_roll = 0.8
-        new_pitch = np.clip(np.arctan2(-d_e[2], np.sqrt(d_e[0]**2 + d_e[1]**2)), self.constraints[2], self.constraints[3])
-        new_yaw = np.arctan2(d_b[1], d_b[0])
-        
-        new_T = sm.base.rpy2tr(new_roll, new_pitch, new_yaw)
-        new_T[:3,-1] = tpos
-        self.ax_goal.T = new_T
+
+        if any(tpos != self.old_tpos):            
+            new_roll = 0.8
+            new_pitch = np.clip(np.arctan2(-d_e[2], np.sqrt(d_e[0]**2 + d_e[1]**2)), self.constraints[2], self.constraints[3])
+            new_yaw = np.arctan2(d_b[1], d_b[0])
+            
+            new_T = sm.base.rpy2tr(new_roll, new_pitch, new_yaw)
+            new_T[:3,-1] = tpos
+            self.ax_goal.T = new_T
+        else:
+            torientation = sm.base.tr2rpy(self.ax_goal.T)
+            new_yaw = np.arctan2(d_b[1], d_b[0])
+            new_T = sm.base.rpy2tr(torientation[0], torientation[1], new_yaw)
+                
+            new_T[:3,-1] = tpos
+            self.ax_goal.T = new_T
+            
+        self.old_tpos = self.ax_goal.T[:3,-1]
     
     def step_robot(self):
         self.generate_grasp_pose()
