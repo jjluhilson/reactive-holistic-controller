@@ -46,7 +46,7 @@ class RobotReady(py_trees.behaviour.Behaviour):
 
 # Updates the target with the approximate position of the target. Prevents race conditions in the parallel block
 class SetTargetPosition(py_trees.behaviour.Behaviour):
-    def __init__(self, position, name="Target Search"):
+    def __init__(self, position, name="Set Target"):
         super().__init__(name=name)
         self.position = position
 
@@ -90,15 +90,13 @@ class SearchForTarget(py_trees.behaviour.Behaviour):
 
 # Makes the robot target one that enables it to retreat
 class RobotRetreat(py_trees.behaviour.Behaviour):
-    def __init__(self, x, y, z, name="Robot Retreat"):
+    def __init__(self, retreat_amount, name="Robot Retreat"):
         super().__init__(name=name)
-        self.x = x
-        self.y = y
-        self.z = z
+        self.retreat_amount = retreat_amount
 
     def update(self):
         print("retreating")
-        tmp = robot.fkine(robot.q) @ sm.SE3(self.x, self.y, self.z)
+        tmp = robot.fkine(robot.q) @ sm.SE3(self.retreat_amount[0], self.retreat_amount[1], self.retreat_amount[2])
         controller.ax_goal.T = tmp
         
         # Require updating this when re-setting the target, else the behaviour tree exits
@@ -117,18 +115,26 @@ class RobotRetreatAndRestoreTarget(py_trees.composites.Sequence):
         self.old_goal = controller.ax_goal.T
     
     def terminate(self, new_status):
-        print("terminate")
         controller.ax_goal.T = self.old_goal
         
         lock.acquire()
         controller.arrived = False
         lock.release()
+
+def retreat_and_restore_wrapper(retreat_amount=[-0.3, 0, 0.02], name="Retreat and Restore"):
+    node = RobotRetreatAndRestoreTarget(name=name)
+    node.add_children([RobotRetreat(retreat_amount), RobotReach()])
+    
+    return node
         
 # Makes the robot move to the target using the controller
 class RobotReach(py_trees.behaviour.Behaviour):
-    def __init__(self, name="Robot Reach"):
+    def __init__(self, name="Robot Reach", timeout=None):
         super().__init__(name=name)
         self.blackboard = self.attach_blackboard_client(name=name)
+
+        self.time = None # time at which the end-effector becomes close to the target
+        self.timeout = timeout # time after becoming 'close' to target in which to reposition the robot
 
     def update(self):
         if controller.failed:
@@ -136,7 +142,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
         
         lock.acquire()
         arrived = controller.arrived
-        lock.release()
+        lock.release()        
         
         if arrived:
             blackboard.set("robot_action", "idle")
@@ -144,6 +150,13 @@ class RobotReach(py_trees.behaviour.Behaviour):
         else:
             if blackboard.get("robot_action") != "move_to_target":
                 blackboard.set("robot_action", "move_to_target")
+            if controller.get_spatial_error() < 0.4 and self.timeout is not None:
+                if self.time is None:
+                    self.time = time.time()
+                elif time.time() - self.time >= self.timeout:
+                    self.time = None
+                    return py_trees.common.Status.FAILURE
+                    
             return py_trees.common.Status.RUNNING
         
 # Grabs the target object
@@ -188,6 +201,23 @@ class OpenGripper(py_trees.behaviour.Behaviour):
             return py_trees.common.Status.SUCCESS
         else:
             return py_trees.common.Status.RUNNING
+        
+def create_retry_reach(n=5, name="Retry Reach"):
+    reach_recover = py_trees.composites.Selector("Reach with Recovery", memory=True)
+    retreat = retreat_and_restore_wrapper(name="Reach Retreat")
+    retreat_fail = py_trees.decorators.SuccessIsFailure("Reach Retreat Decorator", retreat)
+    reach_recover.add_children([RobotReach(timeout=2), retreat_fail])
+    
+    node = py_trees.decorators.Retry(name=name, child=reach_recover, num_failures=n)
+    return node
+
+def create_search_and_move(id,  grasp_offset=[0,0,0], name="Pick Search and Move"):
+    search = SearchForTarget(id, grasp_offset, name=name.split()[0] + " Search")
+    move = create_retry_reach()
+    node = py_trees.composites.Parallel(name, policy=py_trees.common.ParallelPolicy.SuccessOnOne())
+    node.add_children([search, move])
+    return node
+
 
 def create_tree():
     root = py_trees.composites.Sequence("Root", memory=True)
@@ -198,35 +228,25 @@ def create_tree():
     # robot_reach2 = RobotReach(name="Robot Reach 2")
     # retreat = RobotRetreat(-0.1, 0, 0.02)
     
-    
+    # Pick sequence
+    # Grab
     grab = py_trees.composites.Selector("Grab", memory=True)
-    close_gripper = CloseGripper()
-    # open_gripper = OpenGripper()
-    retreat_restore = RobotRetreatAndRestoreTarget("Reposition Grab")
-    retreat_restore.add_children([RobotRetreat(-0.3, 0, 0.02), RobotReach(), OpenGripper()])
     
     grab_recovery = py_trees.composites.Sequence("Grab Recovery", memory=True)
-    grab_recovery.add_children([retreat_restore, RobotReach()])
-    
+    grab_recovery.add_children([retreat_and_restore_wrapper("Retreat"), create_search_and_move("1", [0,0,0.066], name="Pick Search and Move")])
     grab_recovery_fail = py_trees.decorators.SuccessIsFailure("Grab Recovery Decorator", grab_recovery)
-    
-    grab.add_children([close_gripper, grab_recovery_fail])
-    
+    grab.add_children([CloseGripper(), grab_recovery_fail, OpenGripper()])
     retry_grab = py_trees.decorators.Retry(name="Retry Grab", child=grab, num_failures=2)
     
-    search_and_move_pick = py_trees.composites.Parallel("Pick Search and Move", policy=py_trees.common.ParallelPolicy.SuccessOnOne())
-    search_and_move_pick.add_children([SearchForTarget("1", [0,0,0.066]), RobotReach()])
-    
+    # Pick sequence
     pick_task = py_trees.composites.Sequence("Pick Task", memory=True)
-    pick_task.add_children([SetTargetPosition([-0.33, -3.4, 0.7]), search_and_move_pick, retry_grab, RobotRetreat(-0.1, 0, 0.02), RobotReach()])
+    pick_task.add_children([SetTargetPosition([-0.33, -3.4, 0.7]), create_search_and_move("1", [0,0,0.066], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.1, 0, 0.02]), RobotReach()])
     
-    
-    search_and_move_place = py_trees.composites.Parallel("Place Search and Move", policy=py_trees.common.ParallelPolicy.SuccessOnOne())
-    search_and_move_place.add_children([SearchForTarget("2", [0,0,0.08]), RobotReach()])
-    
+    # Place sequence    
     place_task = py_trees.composites.Sequence("Place Task", memory=True)
-    place_task.add_children([SetTargetPosition([-0.22, -0.31, 0.7]), search_and_move_place, OpenGripper(), RobotRetreat(-0.1, 0, 0.02), RobotReach()])
+    place_task.add_children([SetTargetPosition([-0.22, -0.31, 0.7]), create_search_and_move("2", [0,0,0.08], name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.1, 0, 0.02]), RobotReach()])
     
+    # Assemble tree
     root.add_children([robot_ready, pick_task, place_task])
     
     return py_trees.trees.BehaviourTree(root)
@@ -245,6 +265,7 @@ def run_bt(tree, blackboard):
 
 def control_loop(blackboard):
     while blackboard.get("running"):
+        # print(controller.get_spatial_error())
         action = blackboard.get("robot_action")
         enabled = blackboard.get("robot_enabled")
         
@@ -309,5 +330,8 @@ if __name__ == "__main__":
     dot_graph.set_name("my_behavior_tree")
     with io.open("pick-and-place-sim-blackboard.dot", "w", encoding="utf-8") as f:
         f.write(dot_graph.to_string())
+# rankdir=LR;
+# ranksep=0.25;
+# nodesep=0.3;
 
     control_loop(blackboard)
