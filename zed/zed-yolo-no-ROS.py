@@ -23,7 +23,7 @@ exit_signal = False
 def xywh2abcd(xywh, im_shape):
     output = np.zeros((4, 2))
 
-    xywh[2:] *= 0.5
+    # xywh[2:] *= 0.5
 
     # Center / Width / Height -> BBox corners coordinates
     x_min = (xywh[0] - 0.5*xywh[2]) #* im_shape[1]
@@ -113,19 +113,20 @@ def render_2D(image, image_scale, objects, enable_tracking, model):
                 value = getattr(obj, attribute)
                 print(f"{attribute}: {value}")
 
+        if label == "teddy bear" and obj.position[0] < 1.6:
+            # Draw bounding box
+            cv2.rectangle(image, (x_min, y_min), (x_max, y_max), (0, 255, 0, 255), 2)
+            print("label raw: ", obj.raw_label, "label: ", label, "position", obj.position, "conf", obj.confidence)
+            # Put label and confidence
+            # label_text = f"{label} {obj.position_covariance[5]} {obj.confidence:.2f} {obj.position[2]:.2f}"
+            label_text = f"{label} {obj.confidence:.2f}"
+            cv2.putText(image, label_text, (x_min, y_min - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
 
-        # Draw bounding box
-        cv2.rectangle(image, (x_min, y_min), (x_max, y_max), (0, 255, 0, 255), 2)
-        print("label raw: ", obj.raw_label, "label: ", label, "position", obj.position, "conf", obj.confidence)
-        # Put label and confidence
-        # label_text = f"{label} {obj.position_covariance[5]} {obj.confidence:.2f} {obj.position[2]:.2f}"
-        label_text = f"{label} {obj.confidence:.2f}"
-        cv2.putText(image, label_text, (x_min, y_min - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
-
-        if enable_tracking and obj.tracking_state:
-            # Draw tracking ID
-            track_id = obj.id
-            cv2.putText(image, f"ID: {track_id}", (x_min, y_min - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255, 255), 2)
+            if enable_tracking and obj.tracking_state:
+                # Draw tracking ID
+                track_id = obj.id
+                cv2.putText(image, f"ID: {track_id}", (x_min, y_min - 50), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255, 255), 2)
+                cv2.putText(image, f"Position: [{obj.position[0]:.3f} {obj.position[1]:.3f} {obj.position[2]:.3f}]", (x_min, y_min - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
 
 def main():
     global image_net, exit_signal, run_signal, detections
@@ -147,7 +148,7 @@ def main():
     init_params = sl.InitParameters(input_t=input_type, svo_real_time_mode=True)
     init_params.coordinate_units = sl.UNIT.METER
     init_params.depth_mode = sl.DEPTH_MODE.ULTRA  # QUALITY
-    init_params.coordinate_system = sl.COORDINATE_SYSTEM.RIGHT_HANDED_Y_UP
+    init_params.coordinate_system = sl.COORDINATE_SYSTEM.RIGHT_HANDED_Z_UP_X_FWD
     init_params.depth_maximum_distance = 50
 
     runtime_params = sl.RuntimeParameters()
@@ -184,10 +185,20 @@ def main():
     # viewer.init(camera_infos.camera_model, point_cloud_res, obj_param.enable_tracking)
     point_cloud = sl.Mat(point_cloud_res.width, point_cloud_res.height, sl.MAT_TYPE.F32_C4, sl.MEM.CPU)
     image_left = sl.Mat()
+
+
+
+    image_right = sl.Mat()
+
+
+
     # Utilities for 2D display
     display_resolution = sl.Resolution(min(camera_res.width, 1280), min(camera_res.height, 720))
     image_scale = [display_resolution.width / camera_res.width, display_resolution.height / camera_res.height]
     image_left_ocv = np.full((display_resolution.height, display_resolution.width, 4), [245, 239, 239, 255], np.uint8)
+
+
+    image_right_ocv = np.full((display_resolution.height, display_resolution.width, 4), [245, 239, 239, 255], np.uint8)
 
     # Utilities for tracks view
     camera_config = camera_infos.camera_configuration
@@ -234,15 +245,25 @@ def main():
             zed.retrieve_image(image_left, sl.VIEW.LEFT, sl.MEM.CPU, display_resolution)
             zed.get_position(cam_w_pose, sl.REFERENCE_FRAME.WORLD)
 
+
+            zed.retrieve_image(image_right, sl.VIEW.RIGHT, sl.MEM.CPU, display_resolution)
+
             # 2D rendering
             np.copyto(image_left_ocv, image_left.get_data())
+
+
+            np.copyto(image_right_ocv, image_right.get_data())
+
+
             render_2D(image_left_ocv, image_scale, objects, obj_param.enable_tracking, model)
             global_image = cv2.hconcat([image_left_ocv, image_track_ocv])
             # Tracking view
             # track_view_generator.generate_view(objects, cam_w_pose, image_track_ocv, objects.is_tracked)
 
-            output_path = f"output_frame_{frame_count}.png"
+            output_path = f"detection_img_{frame_count}.png"
             cv2.imwrite(output_path, global_image)
+            output_path = f"detection_img_{frame_count}_right.png"
+            cv2.imwrite(output_path, image_right_ocv)
             print(f"Saved frame {frame_count} to {output_path}")
             frame_count += 1
 
@@ -264,7 +285,7 @@ if __name__ == '__main__':
     parser.add_argument('--weights', type=str, default='yolo11l.pt', help='model.pt path(s)')
     parser.add_argument('--svo', type=str, default=None, help='optional svo file')
     parser.add_argument('--img_size', type=int, default=416, help='inference size (pixels)')
-    parser.add_argument('--conf_thres', type=float, default=0.4, help='object confidence threshold')
+    parser.add_argument('--conf_thres', type=float, default=0.6, help='object confidence threshold')
     opt = parser.parse_args()
 
     with torch.no_grad():

@@ -71,9 +71,9 @@ def detector():
     obj_runtime_param = sl.ObjectDetectionRuntimeParameters()
     obj_runtime_param.detection_confidence_threshold = 40
 
-    # iter = 0
-    # while iter < 100:
-    while True:
+    iter = 0
+    while iter < 100:
+    # while True:
         zed.grab()
         zed.retrieve_objects(objects, obj_runtime_param)
         if objects.is_new :
@@ -115,30 +115,31 @@ def detector():
                     # for it in bounding_box :
                     #     print("    "+str(it),end='')
 
-        # iter = iter +1
+        iter = iter +1
     
-    # # Retrieve left image
-    # image = sl.Mat()
-    # zed.retrieve_image(image, sl.VIEW.LEFT)
-    # image_np = image.get_data()
+        # Retrieve left image
+        image = sl.Mat()
+        zed.retrieve_image(image, sl.VIEW.LEFT)
+        image_np = image.get_data()
 
-    # # Draw bounding boxes
-    # for obj in obj_array:
-    #     bbox = obj.bounding_box_2d
-    #     pt1 = (int(bbox[0][0]), int(bbox[0][1]))
-    #     pt2 = (int(bbox[2][0]), int(bbox[2][1]))
-    #     cv2.rectangle(image_np, pt1, pt2, color=(0,255,0,255), thickness=2)
-    #     label_text = str(obj.label)
-    #     cv2.putText(image_np, label_text, (pt1[0], pt1[1] - 10),
-    #             cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
+        # Draw bounding boxes
+        for obj in obj_array:
+            bbox = obj.bounding_box_2d
+            pt1 = (int(bbox[0][0]), int(bbox[0][1]))
+            pt2 = (int(bbox[2][0]), int(bbox[2][1]))
+            cv2.rectangle(image_np, pt1, pt2, color=(0,255,0,255), thickness=2)
+            label_text = str(obj.sublabel)
+            cv2.putText(image_np, label_text, (pt1[0], pt1[1] - 10),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
 
-    # # Save image
-    # cv2.imwrite(f"frame_{iter:03d}.png", image_np)
-    
+        # Save image
+        print(f"Writing image {iter}")
+        cv2.imwrite(f"zed_detect_default_{iter}.png", image_np)
+        
 
-    # Close the camera
-    zed.disable_object_detection()
-    zed.close()
+        # Close the camera
+        # zed.disable_object_detection()
+        # zed.close()
 
 def main():
     rospy.init_node('bb_array_publisher')

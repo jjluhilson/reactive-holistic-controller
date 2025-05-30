@@ -75,7 +75,7 @@ def detect_aruco_with_zed(zed_image, marker_size, camera_params):
         # Draw the detected markers and their axes
         output_img = image_cv.copy()
         for i in range(len(ids)):
-            cv2.drawFrameAxes(output_img, camera_matrix, dist_coeffs, 
+            cv2.drawFrameAxes(gray_img, camera_matrix, dist_coeffs, 
                              rvecs[i], tvecs[i], marker_size * 0.5)
             
             # Store marker information
@@ -95,8 +95,12 @@ def detect_aruco_with_zed(zed_image, marker_size, camera_params):
             # print(f"Rotation vector (rvec): {rvecs[i][0]}")
             # print(f"Rotation matrix:\n{marker_info['rotation']}")
         
-            # output_path = f"aruco_{j}.png"
-            # cv2.imwrite(output_path, output_img)
+            output_path = f"aruco_{ids[i][0]}.png"
+            print(corners)
+            print((corners[i][0][0][0], corners[i][0][0][1] - 10))
+            cv2.putText(output_img, f"ID: {ids[i][0]}", (int(corners[i][0][2][0]), int(corners[i][0][2][1]) - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
+            cv2.putText(output_img, f"Position: [{tvecs[i][0][2]:.2f} {-tvecs[i][0][0]:.2f} {-tvecs[i][0][1]:.2f}]", (int(corners[i][0][2][0]), int(corners[i][0][2][1]) - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0, 255), 2)
+            cv2.imwrite(output_path, output_img)
     else:
         ...
         # print("No ArUco markers detected in the image.")
