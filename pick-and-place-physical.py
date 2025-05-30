@@ -194,6 +194,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
     def __init__(self, name="Robot Reach", timeout=20.0, timeout_success=False, arrived_threshold=0.05):
         super().__init__(name=name)
         self.blackboard = self.attach_blackboard_client(name=name)
+        self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
 
         self.time = None # time at which the end-effector becomes close to the target
         self.timeout = timeout # time after becoming 'close' to target in which to reposition the robot
