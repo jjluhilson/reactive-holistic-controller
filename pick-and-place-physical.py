@@ -158,6 +158,7 @@ class RobotRetreat(py_trees.behaviour.Behaviour):
         self.retreat_amount = retreat_amount
 
     def update(self):
+        print("Robot retreating")
         tmp = robot.fkine(robot.q) @ sm.SE3(self.retreat_amount[0], self.retreat_amount[1], self.retreat_amount[2])
         controller.ax_goal.T = tmp
         
@@ -182,16 +183,10 @@ class RobotRetreatAndRestoreTarget(py_trees.composites.Sequence):
         arrived_lock.acquire()
         controller.arrived = False
         arrived_lock.release()
-    
-def retreat_and_restore_wrapper(retreat_amount=[-0.3, 0, 0.02], name="Retreat and Restore"):
-    node = RobotRetreatAndRestoreTarget(name=name)
-    node.add_children([RobotRetreat(retreat_amount), RobotReach()])
-    
-    return node
 
 # Makes the robot move to the target using the controller
 class RobotReach(py_trees.behaviour.Behaviour):
-    def __init__(self, name="Robot Reach", timeout=20.0, timeout_success=False, arrived_threshold=0.05):
+    def __init__(self, name="Robot Reach", timeout=10.0, timeout_success=False, arrived_threshold=0.05):
         super().__init__(name=name)
         self.blackboard = self.attach_blackboard_client(name=name)
         self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
@@ -287,11 +282,17 @@ class OpenGripper(py_trees.behaviour.Behaviour):
         else:
             return py_trees.common.Status.RUNNING
         
+def retreat_and_restore_wrapper(retreat_amount=[-0.3, 0, 0.1], name="Retreat and Restore"):
+    node = RobotRetreatAndRestoreTarget(name=name)
+    node.add_children([RobotRetreat(retreat_amount), RobotReach(timeout=6)])
+    
+    return node
+
 def create_retry_reach(n=2, name="Retry Reach"):
     reach_recover = py_trees.composites.Selector("Reach with Recovery", memory=True)
     retreat = retreat_and_restore_wrapper(name="Reach Retreat")
     retreat_fail = py_trees.decorators.SuccessIsFailure("Reach Retreat Decorator", retreat)
-    reach_recover.add_children([RobotReach(timeout=8), retreat_fail])
+    reach_recover.add_children([RobotReach(timeout=6), retreat_fail])
     
     node = py_trees.decorators.Retry(name=name, child=reach_recover, num_failures=n)
     return node
@@ -329,11 +330,11 @@ def create_tree():
     
     # Pick sequence
     pick_task = py_trees.composites.Sequence("Pick Task", memory=True)
-    pick_task.add_children([SetTargetPosition([-0.33, -3.4, 0.7]), create_search_and_move("1", [-0.3,0,0.03], name="Pick Search and Move"), create_search_and_move_with_retries("1", [-0.015,0,0.066], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold=0.1)])
+    pick_task.add_children([SetTargetPosition([-1.15, -3.4, 0.7]), create_search_and_move("1", [-0.3,0,0.03], name="Pick Search and Move"), create_search_and_move_with_retries("1", [-0.015,0,0.066], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=4, timeout_success=True, arrived_threshold=0.1)])
     
-    # Place sequence    
+    # Place sequence
     place_task = py_trees.composites.Sequence("Place Task", memory=True)
-    place_task.add_children([SetTargetPosition([-0.85, -0.4, 0.7]), create_search_and_move("2", [-0.3,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.2,0,-0.15], name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold=0.1)])
+    place_task.add_children([SetTargetPosition([-1.87, -0.37, 0.7]), create_search_and_move("2", [-0.4,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.18], name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold=0.1)])
     
     # Assemble tree
     root.add_children([robot_ready, pick_task, place_task])
@@ -469,7 +470,7 @@ if __name__ == "__main__":
     with io.open("pick-and-place-physical-blackboard.dot", "w", encoding="utf-8") as f:
         f.write(dot_graph.to_string())
     
-    cmd_vel_min = [0.018, 0.01] # Z rot, X tr
+    cmd_vel_min = [0.018, 0.012] # Z rot, X tr
 
     while not rospy.is_shutdown():
         send_gripper = blackboard.get("send_gripper")
