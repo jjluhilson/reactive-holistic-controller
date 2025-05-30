@@ -31,6 +31,7 @@ class Controller():
         self.constraints = constraints
         self.arrived = False
         self.failed = False
+        self.arrived_threshold = 0.05
         
         # create the collision detection objects
         file_path = Path().absolute() # for this to work, the script MUST be run from within the reactive-holistic-controller subdirectory
@@ -130,7 +131,7 @@ class Controller():
 
         # Slack component of Q
         Q[self.robot.n :, self.robot.n :] = (1.0 / et) * np.eye(6)
-
+        # servo_gain = 1.5 + 0.75/(np.power(np.e,(7.5 - 5 * self.get_spatial_error())) + 1)
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
 
         v[3:] *= 1.3 # emphasise angular error
@@ -215,8 +216,7 @@ class Controller():
             # qd = qd / 2 # scaling for physical system
             qd[:2] /= 2
             
-            if et < 0.04:
-                print("ARRIVED")
+            if et < self.arrived_threshold:
                 self.arrived = True
             else:
                 self.arrived = False
