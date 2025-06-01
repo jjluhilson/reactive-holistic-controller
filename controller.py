@@ -36,12 +36,6 @@ class Controller():
         # create the collision detection objects
         file_path = Path().absolute() # for this to work, the script MUST be run from within the reactive-holistic-controller subdirectory
         
-        # upper arm
-        self.upper_arm = sg.Mesh(
-            filename= str(file_path / "amiga_description/universal_robot/ur_description/meshes/ur10e/collision/upperarm.stl"),
-            color=[34, 143, 201],
-            pose = robot.fkine(robot._q, end=robot.links[19]).A * sm.SE3.Rx(np.pi/2) * sm.SE3.Ry(-np.pi/2) * sm.SE3.Ty(0.1762)
-        )
         # camera
         self.zed2 = sg.Cuboid(
             scale=[0.18, 0.05, 0.21],
@@ -76,7 +70,6 @@ class Controller():
         self.env.step(self.dt)
         
         if (self.check_collisions()):
-            self.env.add(self.upper_arm)
             self.env.add(self.zed2)
             self.env.add(self.gripper)
             self.env.add(self.main_base)
@@ -225,20 +218,20 @@ class Controller():
         return None
     
     def check_collisions(self):
-        self.upper_arm.T = self.robot.fkine(self.robot._q, end=self.robot.links[19]).A * sm.SE3.Rx(np.pi/2) * sm.SE3.Ry(-np.pi/2) * sm.SE3.Ty(0.1762)
+        upper_arm = self.robot.links[19]
         self.zed2.T = self.robot.fkine(self.robot._q, end=self.robot.links[25]).A * sm.SE3(0,0,0.05625) * sm.SE3.Ry(0.025)
         self.gripper.T = self.robot.fkine(self.robot._q, end=self.robot.links[25]).A * sm.SE3(0, -0.12, 0.0105)
         self.main_base.T = self.robot.fkine(self.robot._q, end=self.robot.links[1]).A * sm.SE3(0,0,0.08)
         self.lower_base.T = self.robot.fkine(self.robot._q, end=self.robot.links[1]).A * sm.SE3(-0.03,0,0.02)
         
         # perform collision detection
-        iscollision = self.robot.links[21].iscollided(self.upper_arm) or self.robot.links[22].iscollided(self.upper_arm) # wrist links with upper arm
+        iscollision = self.robot.links[21].iscollided(upper_arm.collision[0]) or self.robot.links[22].iscollided(upper_arm.collision[0]) # wrist links with upper arm
         if (iscollision):
             print("wrist with upper arm")
             self.failed = True
             return True
             
-        iscollision |= self.upper_arm.iscollided(self.zed2) or self.upper_arm.iscollided(self.gripper) # gripper / camera with upper arm
+        iscollision |= self.robot.links[19].iscollided(self.zed2) or upper_arm.iscollided(self.gripper) # gripper / camera with upper arm
         if (iscollision):
             print("gripper/camera with upper arm")
             self.failed = True
@@ -250,7 +243,7 @@ class Controller():
             self.failed = True
             return True
             
-        iscollision |= self.upper_arm.iscollided(self.main_base) or self.upper_arm.iscollided(self.lower_base) or self.robot.links[20].iscollided(self.main_base) or self.robot.links[20].iscollided(self.lower_base) or self.zed2.iscollided(self.main_base) or self.zed2.iscollided(self.lower_base) or self.gripper.iscollided(self.main_base) or self.gripper.iscollided(self.lower_base) # base with other links
+        iscollision |= upper_arm.iscollided(self.main_base) or upper_arm.iscollided(self.lower_base) or self.robot.links[20].iscollided(self.main_base) or self.robot.links[20].iscollided(self.lower_base) or self.zed2.iscollided(self.main_base) or self.zed2.iscollided(self.lower_base) or self.gripper.iscollided(self.main_base) or self.gripper.iscollided(self.lower_base) # base with other links
         
         if (iscollision):
             print("base")
