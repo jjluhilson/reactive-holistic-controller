@@ -83,8 +83,13 @@ class Controller():
     def get_spatial_error(self):
         # Calculate spatial error
         wTe = self.robot.fkine(self.robot.q)
+
+        # eTeplin = self.ax_goal.T - wTe.A
+        # et_new = np.sum(np.abs(eTeplin[:3, -1]))
+
         eTep = np.linalg.inv(wTe) @ self.ax_goal.T
         et = np.sum(np.abs(eTep[:3, -1]))
+
         return et
     
     def generate_grasp_pose(self):
