@@ -95,9 +95,11 @@ class Controller():
         # et_new = np.sum(np.abs(eTeplin[:3, -1]))
 
         eTep = np.linalg.inv(wTe) @ self.ax_goal.T
-        et = np.sum(np.abs(eTep[:3, -1]))
+        # et = np.sum(np.abs(eTep[:3, -1]))
+        etxy = np.sum(np.abs(eTep[:2, -1]))
+        etz = np.abs(eTep[2, -1])
 
-        return et
+        return etxy, etz
     
     def get_horizontal_base_error(self):
         # Calculate spatial error
@@ -127,7 +129,7 @@ class Controller():
     def step_robot(self):
         self.generate_grasp_pose()
         
-        et = self.get_spatial_error()
+        etxy, etz = self.get_spatial_error()
 
         # Gain term (lambda) for control minimisation
         Y = 0.01
@@ -138,11 +140,11 @@ class Controller():
         # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
         Q[: self.robot.n, : self.robot.n] *= Y
         # Q[:2, :2] *= 1.0 / et
-        Q[0, 0] *= 1.0 / et
-        Q[1, 1] *= 300.0 / et
+        Q[0, 0] *= 1.0 / etxy
+        Q[1, 1] *= 300.0 / etxy
 
         # Slack component of Q
-        Q[self.robot.n :, self.robot.n :] = (1.0 / et) * np.eye(6)
+        Q[self.robot.n :, self.robot.n :] = (1.0 / etxy) * np.eye(6)
         # servo_gain = 1.5 + 0.75/(np.power(np.e,(7.5 - 5 * self.get_spatial_error())) + 1)
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
 
@@ -225,13 +227,13 @@ class Controller():
         else:
             qd = qd[: self.robot.n] # extract the joint velocities (remove slack variables)
         
-            if et > 0.5:
-                qd *= 0.5 / et
+            if etxy > 0.5:
+                qd *= 0.5 / etxy
             
             # qd = qd / 2 # scaling for physical system
             qd[:2] /= 2
             
-            if et < self.arrived_threshold:
+            if etxy < self.arrived_threshold and etz < 0.008:
                 self.arrived = True
             else:
                 self.arrived = False
@@ -243,7 +245,7 @@ class Controller():
     def step_robot_no_base(self):
         self.generate_grasp_pose()
         
-        et = self.get_spatial_error()
+        etxy, etz = self.get_spatial_error()
 
         # Gain term (lambda) for control minimisation
         Y = 0.01
@@ -255,7 +257,7 @@ class Controller():
         Q[: self.robot.n-2, : self.robot.n-2] *= Y
 
         # Slack component of Q
-        Q[self.robot.n-2 :, self.robot.n-2 :] = (1.0 / et) * np.eye(6)
+        Q[self.robot.n-2 :, self.robot.n-2 :] = (1.0 / etxy) * np.eye(6)
 
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
 
@@ -333,10 +335,10 @@ class Controller():
             qd = qd[: self.robot.n-2] # extract the joint velocities (remove slack variables)
             qd = np.concatenate(([0,0], qd))
             
-            if et > 0.5:
-                qd *= 0.5 / et
+            if etxy > 0.5:
+                qd *= 0.5 / etxy
             
-            if et < self.arrived_threshold:
+            if etxy < self.arrived_threshold and etz < 0.008:
                 self.arrived = True
             else:
                 self.arrived = False
@@ -347,7 +349,7 @@ class Controller():
     def step_robot_no_arm(self):
         self.generate_grasp_pose()
         
-        et = self.get_spatial_error()
+        etxy, etz = self.get_spatial_error()
 
         # Gain term (lambda) for control minimisation
         Y = 0.01
@@ -357,8 +359,8 @@ class Controller():
 
         # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
         Q[: 2, : 2] *= Y
-        Q[0, 0] *= 1.0 / et
-        Q[1, 1] *= 300.0 / et
+        Q[0, 0] *= 1.0 / etxy
+        Q[1, 1] *= 300.0 / etxy
 
         # Slack component of Q
         # Q[self.robot.n :, self.robot.n :] = (1.0 / et) * np.eye(6)
@@ -441,13 +443,13 @@ class Controller():
         else:
             qd = qd[: 2] # extract the joint velocities (remove slack variables)
             qd = np.concatenate((qd, np.zeros(6)))
-            if et > 0.5:
-                qd *= 0.5 / et
+            if etxy > 0.5:
+                qd *= 0.5 / etxy
             
             # qd = qd / 2 # scaling for physical system
             qd[:2] /= 2
             
-            if et < self.arrived_threshold:
+            if etxy < self.arrived_threshold and etz < 0.008:
                 self.arrived = True
             else:
                 self.arrived = False
