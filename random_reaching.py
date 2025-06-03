@@ -3,6 +3,7 @@ from amiga import AMIGA
 
 import numpy as np
 import py_trees
+import io
 
 import threading
 import time
@@ -46,7 +47,7 @@ class GenerateRandomTarget(py_trees.behaviour.Behaviour):
 
     def update(self):
         tmp = controller.ax_goal.T
-        tmp[:3,-1] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2), [1.0]))
+        tmp[:3,-1] = np.r_[np.random.uniform(-1.5, 1.5, size=2), np.random.uniform(0.2, 1.3)]
         controller.ax_goal.T = tmp
         
         controller.arrived = False
@@ -58,7 +59,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
     def __init__(self):
         super().__init__(name="Robot Reach")
         self.blackboard = self.attach_blackboard_client(name="Robot Reach")
-        self.blackboard.register_key(key="robot_target", access=py_trees.common.Access.WRITE)
+        self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
 
     def update(self):
         if controller.failed:
@@ -81,6 +82,7 @@ class SuccessCounter(py_trees.decorators.Decorator):
         child_status = self.decorated.status
         
         if child_status == py_trees.common.Status.FAILURE:
+            print("Failed on trial: ", self.success_count)
             return py_trees.common.Status.FAILURE
 
         if child_status == py_trees.common.Status.SUCCESS:
@@ -107,7 +109,7 @@ def create_tree():
     repeat_reach = SuccessCounter(
         name="RepeatReach",
         child=random_reach,
-        target_successes=100
+        target_successes=10000
     )
     
     root.add_children([robot_ready, repeat_reach])
@@ -166,5 +168,10 @@ if __name__ == "__main__":
     bt = create_tree()
     bt_thread = threading.Thread(target=run_bt, args=(bt,blackboard), daemon=True)
     bt_thread.start()
+    
+    dot_graph = py_trees.display.dot_tree(bt.root, with_blackboard_variables=True)
+    dot_graph.set_name("my_behavior_tree")
+    with io.open("random_reaching.dot", "w", encoding="utf-8") as f:
+        f.write(dot_graph.to_string())
 
     control_loop(blackboard)
