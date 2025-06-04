@@ -10,7 +10,7 @@ from pathlib import Path
 from amiga import AMIGA
 
 class Controller():
-    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.6, 0.9, -0.2, 0.2, -0.3, 0.3], realtime=True, headless=False): # load in the robot and create the environment
+    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.6, 0.9, -0.2, 0.2, -0.4, 0.4], realtime=True, headless=False): # load in the robot and create the environment
         
         # create the Swift environment
         self.env = swift.Swift()
@@ -31,7 +31,8 @@ class Controller():
         self.constraints = constraints
         self.arrived = False
         self.failed = False
-        self.arrived_threshold = 0.05
+        self.arrived_threshold_xy = 0.05
+        self.arrived_threshold_z = 0.008
         
         # create the collision detection objects
         file_path = Path().absolute() # for this to work, the script MUST be run from within the reactive-holistic-controller subdirectory
@@ -70,7 +71,7 @@ class Controller():
         # to check if arrived after a timeout
         self.target_hitbox = sg.Cuboid(
             # scale=[0.05, 0.06, 0.064],
-            scale=[0.15, 0.1, 0.064],
+            scale=[0.15, 0.15, 0.064],
             color=[255, 255, 255],
             pose = robot.fkine(robot.q) * sm.base.rpy2tr(2.37,0,0)
         )
@@ -247,7 +248,7 @@ class Controller():
             # qd = qd / 2 # scaling for physical system
             qd[:2] /= 2
             
-            if etxy < self.arrived_threshold and etz < 0.008:
+            if etxy < self.arrived_threshold_xy and etz < self.arrived_threshold_z:
                 self.arrived = True
             else:
                 self.arrived = False
@@ -303,7 +304,6 @@ class Controller():
         
         
         end_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, start=self.robot.links[20]).A)[1]
-        print("end yaw: ", end_yaw)
         
         # upper bound inequality constraints on end-effector orientation
         Ain2 = np.zeros((6, self.robot.n + 6-2))
@@ -352,7 +352,7 @@ class Controller():
             if etxy > 0.5:
                 qd *= 0.5 / etxy
             
-            if etxy < self.arrived_threshold and etz < 0.008:
+            if etxy < self.arrived_threshold_xy and etz < self.arrived_threshold_z:
                 self.arrived = True
             else:
                 self.arrived = False
@@ -434,7 +434,7 @@ class Controller():
         c = np.zeros(2 + 6)
 
         # Get base to face target - changes rotational movement of the base to correct orientation
-        kε = 0.5
+        kε = 0.05
     
         # both yaws in world frame
         base_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, end=self.robot.links[14]).A)[2]
@@ -463,7 +463,7 @@ class Controller():
             # qd = qd / 2 # scaling for physical system
             qd[:2] /= 2
             
-            if etxy < self.arrived_threshold and etz < 0.008:
+            if etxy < self.arrived_threshold_xy and etz < self.arrived_threshold_z:
                 self.arrived = True
             else:
                 self.arrived = False

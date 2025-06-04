@@ -108,4 +108,6 @@ Root -> "Place Task";
 "Place Task" -> "Robot Retreat*****";
 "Robot Reach**********" [label="Robot Reach**********", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
 "Place Task" -> "Robot Reach**********";
+"Robot Ready*" [label="Robot Ready*", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+Root -> "Robot Ready*";
 }

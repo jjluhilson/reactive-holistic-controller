@@ -174,7 +174,7 @@ class RobotRetreat(py_trees.behaviour.Behaviour):
         ee_pose = robot.fkine(robot.q).A
         tmp = robot.fkine(robot.q, end=robot.links[14]).A
         tmp[:3,-1] = ee_pose[:3,-1]
-        tmp = tmp @ sm.SE3(self.retreat_amount[0], self.retreat_amount[1], self.retreat_amount[2])
+        tmp = tmp * sm.SE3(self.retreat_amount[0], self.retreat_amount[1], self.retreat_amount[2])
         controller.ax_goal.T = tmp
         
         # Require updating this when re-setting the target, else the behaviour tree exits
@@ -206,7 +206,7 @@ class RobotRetreatAndRestoreTarget(py_trees.composites.Sequence):
 
 # Makes the robot move to the target using the controller
 class RobotReach(py_trees.behaviour.Behaviour):
-    def __init__(self, name="Robot Reach", timeout=10.0, timeout_success=False, arrived_threshold=0.05, base_closeness=1.2):
+    def __init__(self, name="Robot Reach", timeout=10.0, timeout_success=False, arrived_threshold_xy=0.05, arrived_threshold_z=0.008, base_closeness=1.2):
         super().__init__(name=name)
         self.blackboard = self.attach_blackboard_client(name=name)
         self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
@@ -214,12 +214,14 @@ class RobotReach(py_trees.behaviour.Behaviour):
         self.time = None # time at which the end-effector becomes close to the target
         self.timeout = timeout # time after becoming 'close' to target in which to reposition the robot
         self.timeout_success = timeout_success
-        self.arrived_threshold = arrived_threshold
+        self.arrived_threshold_xy = arrived_threshold_xy
+        self.arrived_threshold_z = arrived_threshold_z
         self.base_closeness = base_closeness
 
     def initialise(self):
         arrived_lock.acquire()
-        controller.arrived_threshold = self.arrived_threshold
+        controller.arrived_threshold_xy = self.arrived_threshold_xy
+        controller.arrived_threshold_z = self.arrived_threshold_z
         arrived_lock.release()
         global base_closeness
         base_closeness = self.base_closeness
@@ -239,7 +241,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
         else:
             if blackboard.get("robot_action") != "move_to_target":
                 blackboard.set("robot_action", "move_to_target")
-            elif np.sum(controller.get_spatial_error()) < 0.2 and self.timeout is not None:
+            elif np.sum(controller.get_spatial_error()) < 0.25 and self.timeout is not None:
                 if self.time is None:
                     # print("setting timeout current time")
                     self.time = time.time()
@@ -247,7 +249,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
                     print("timed out")
                     self.time = None
 
-                    if np.sum(controller.get_spatial_error()) < controller.arrived_threshold or secondary_arrived:
+                    if secondary_arrived:
                         blackboard.set("robot_action", "idle")
                         return py_trees.common.Status.SUCCESS
         
@@ -311,29 +313,29 @@ class OpenGripper(py_trees.behaviour.Behaviour):
         
 def retreat_and_restore_wrapper(retreat_amount=[-0.15, 0, 0.1], name="Retreat and Restore"):
     node = RobotRetreatAndRestoreTarget(name=name)
-    node.add_children([RobotRetreat(retreat_amount), RobotReach(timeout=3, arrived_threshold=0.1, timeout_success=True)])
+    node.add_children([RobotRetreat(retreat_amount), RobotReach(timeout=3, arrived_threshold_xy=0.1, arrived_threshold_z=0.05, timeout_success=True)])
     
     return node
 
-def create_retry_reach(n=2, threshold=0.05, timeout =8, name="Retry Reach"):
+def create_retry_reach(n=2, threshold_xy=0.05, threshold_z=0.008, timeout=8, name="Retry Reach"):
     reach_recover = py_trees.composites.Selector("Reach with Recovery", memory=True)
     retreat = retreat_and_restore_wrapper(name="Reach Retreat")
     retreat_fail = py_trees.decorators.SuccessIsFailure("Reach Retreat Decorator", retreat)
-    reach_recover.add_children([RobotReach(arrived_threshold=threshold, timeout=8, base_closeness=1.2), retreat_fail])
+    reach_recover.add_children([RobotReach(arrived_threshold_xy=threshold_xy, arrived_threshold_z=threshold_z, timeout=timeout, base_closeness=1.35), retreat_fail])
     
     node = py_trees.decorators.Retry(name=name, child=reach_recover, num_failures=n)
     return node
 
-def create_search_and_move_with_retries(id, grasp_offset=[0,0,0], threshold=0.05, timeout=8, name="Pick Search and Move"):
+def create_search_and_move_with_retries(id, grasp_offset=[0,0,0], threshold_xy=0.05, threshold_z=0.008, timeout=6, name="Pick Search and Move"):
     search = SearchForTarget(id, grasp_offset, name=name.split()[0] + " Search")
-    move = create_retry_reach(threshold=threshold, timeout=timeout)
+    move = create_retry_reach(threshold_xy=threshold_xy, threshold_z=threshold_z, timeout=timeout)
     node = py_trees.composites.Parallel(name, policy=py_trees.common.ParallelPolicy.SuccessOnOne())
     node.add_children([search, move])
     return node
 
-def create_search_and_move(id,  grasp_offset=[0,0,0], name="Pick Search and Move Before"):
+def create_search_and_move(id,  grasp_offset=[0,0,0], threshold_xy=0.05, threshold_z=0.025, name="Pick Search and Move Before"):
     search = SearchForTarget(id, grasp_offset, name=name.split()[0] + " Search Before")
-    move = RobotReach(timeout=6, timeout_success=True, arrived_threshold=0.04, base_closeness=1.0)
+    move = RobotReach(timeout=4, timeout_success=True, arrived_threshold_xy=threshold_xy, arrived_threshold_z=threshold_z, base_closeness=1.1)
     node = py_trees.composites.Parallel(name, policy=py_trees.common.ParallelPolicy.SuccessOnOne())
     node.add_children([search, move])
     return node
@@ -357,11 +359,11 @@ def create_tree():
     
     # Pick sequence 2.909, -1.245,
     pick_task = py_trees.composites.Sequence("Pick Task", memory=True)
-    pick_task.add_children([SetTargetPosition([2.91, -1.25, 0.7]), create_search_and_move("1", [-0.3,0,0.05], name="Pick Search and Move"), create_search_and_move_with_retries("1", [-0.005,0,0.052], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.1, 0, 0.15]), RobotReach(timeout=4, timeout_success=True, arrived_threshold=0.16), RobotReady()])
+    pick_task.add_children([SetTargetPosition([2.91, -1.25, 0.7]), create_search_and_move("1", [-0.2,0,0.05], name="Pick Search and Move"), create_search_and_move_with_retries("1", [-0.005,0,0.052], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.1, 0, 0.15]), RobotReach(timeout=4, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06), RobotReady()])
     
     # Place sequence -0.282, -0.455
     place_task = py_trees.composites.Sequence("Place Task", memory=True)
-    place_task.add_children([SetTargetPosition([-0.28, -0.46, 0.7]), create_search_and_move("2", [-0.4,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.12], threshold=0.08, timeout=2, name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold=0.16)])
+    place_task.add_children([SetTargetPosition([-0.28, -0.46, 0.7]), create_search_and_move("2", [-0.4,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.12], threshold_xy=0.08, threshold_z=0.025, timeout=6, name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
     
     # Assemble tree
     root.add_children([robot_ready, pick_task, place_task])
