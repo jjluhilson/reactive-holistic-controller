@@ -167,7 +167,12 @@ class RobotRetreat(py_trees.behaviour.Behaviour):
 
     def update(self):
         self.blackboard.set("robot_action", "idle") # to prevent race condition since not stepping the env here
-        tmp = robot.fkine(robot.q) @ sm.SE3(self.retreat_amount[0], self.retreat_amount[1], self.retreat_amount[2])
+        # tmp = robot.fkine(robot.q) @ sm.SE3(self.retreat_amount[0], self.retreat_amount[1], self.retreat_amount[2])
+        
+        ee_pose = robot.fkine(robot.q).A
+        tmp = robot.fkine(robot.q, end=robot.links[14]).A
+        tmp[:3,-1] = ee_pose[:3,-1]
+        tmp = tmp @ sm.SE3(self.retreat_amount[0], self.retreat_amount[1], self.retreat_amount[2])
         controller.ax_goal.T = tmp
         
         # Require updating this when re-setting the target, else the behaviour tree exits
@@ -220,7 +225,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
         
         arrived_lock.acquire()
         arrived = controller.arrived
-        # print(arrived, " ", controller.get_spatial_error())
+        secondary_arrived = controller.check_secondary_arrived()
         arrived_lock.release()
         
         if arrived:
@@ -237,7 +242,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
                     print("timed out")
                     self.time = None
 
-                    if np.sum(controller.get_spatial_error()) < controller.arrived_threshold:
+                    if np.sum(controller.get_spatial_error()) < controller.arrived_threshold or secondary_arrived:
                         blackboard.set("robot_action", "idle")
                         return py_trees.common.Status.SUCCESS
         

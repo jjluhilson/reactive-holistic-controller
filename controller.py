@@ -67,6 +67,20 @@ class Controller():
             pose = robot.fkine(robot._q, end=robot.links[1]).A * sm.SE3(-0.03,0,0.02)
         )
         
+        # to check if arrived after a timeout
+        self.target_hitbox = sg.Cuboid(
+            # scale=[0.05, 0.06, 0.064],
+            scale=[0.15, 0.1, 0.064],
+            color=[255, 255, 255],
+            pose = robot.fkine(robot.q) * sm.base.rpy2tr(2.37,0,0)
+        )
+        # to represent target axis
+        self.axis_hitbox = sg.Cuboid(
+            scale=[0, 0, 0],
+            color=[255, 255, 255],
+            pose = self.ax_goal.T
+        )
+        
     def step_env(self):
         # Reset the base to its actual position - the virtual joints modelling its motion do not actually move the base so this is required
         base_new = self.robot.fkine(self.robot._q, start=self.robot.links[14], end=self.robot.links[15])
@@ -456,6 +470,14 @@ class Controller():
                 
             return qd
         return None
+
+    def check_secondary_arrived(self):
+        self.target_hitbox.T = self.robot.fkine(self.robot.q, end=self.robot.grippers[0]) * sm.base.rpy2tr(2.37,0,0)
+        self.axis_hitbox.T = self.ax_goal.T
+        if self.target_hitbox.iscollided(self.axis_hitbox):
+            return True
+        else:
+            return False
     
     def check_collisions(self):
         # upper_arm = self.robot.links[19]

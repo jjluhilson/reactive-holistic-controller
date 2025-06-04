@@ -10,6 +10,10 @@ import spatialmath as sm
 
 import io
 
+import roboticstoolbox as rtb
+import spatialgeometry as sg
+import spatialmath as sm
+
 lock = threading.Lock()
 
 robot = AMIGA()
@@ -144,7 +148,8 @@ class RobotReach(py_trees.behaviour.Behaviour):
         
         lock.acquire()
         arrived = controller.arrived
-        lock.release()        
+        secondary_arrived = controller.check_secondary_arrived()
+        lock.release()
         
         if arrived:
             blackboard.set("robot_action", "idle")
@@ -152,11 +157,15 @@ class RobotReach(py_trees.behaviour.Behaviour):
         else:
             if blackboard.get("robot_action") != "move_to_target":
                 blackboard.set("robot_action", "move_to_target")
-            if controller.get_spatial_error() < 0.2 and self.timeout is not None:
+            if np.sum(controller.get_spatial_error()) < 0.2 and self.timeout is not None:
                 if self.time is None:
                     self.time = time.time()
                 elif time.time() - self.time >= self.timeout:
                     self.time = None
+                    if np.sum(controller.get_spatial_error()) < controller.arrived_threshold or secondary_arrived:
+                        blackboard.set("robot_action", "idle")
+                        return py_trees.common.Status.SUCCESS
+                    
                     if self.timeout_success:
                         return py_trees.common.Status.SUCCESS
                     else:
@@ -277,7 +286,6 @@ def run_bt(tree, blackboard):
 
 def control_loop(blackboard):
     while blackboard.get("running"):
-        # print(controller.get_spatial_error())
         action = blackboard.get("robot_action")
         enabled = blackboard.get("robot_enabled")
         
@@ -345,5 +353,37 @@ if __name__ == "__main__":
 # rankdir=LR;
 # ranksep=0.25;
 # nodesep=0.3;
+
+    # tmp = sg.Cuboid(
+    #     scale=[0.09, 0.06, 0.128],
+    #     color=[255, 0, 0],
+    #     pose = robot.fkine(robot.q) * sm.base.rpy2tr(2.37,0,0) * sm.SE3(0.05, 0, 0)
+    # )
+    
+    # controller.env.add(tmp, collision_alpha=0.1)
+    
+    
+    # tmp2 = sg.Cuboid(
+    #     scale=[0.05, 0.06, 0.064],
+    #     color=[255, 255, 255],
+    #     pose = robot.fkine(robot.q) * sm.base.rpy2tr(2.37,0,0)
+    # )
+    
+    # controller.env.add(tmp2)
+    
+    
+    # tmp2 = sg.Cuboid(
+    #     scale=[0, 0, 0],
+    #     color=[255, 255, 255],
+    #     pose = robot.fkine(robot.q) * sm.base.rpy2tr(2.37,0,0)
+    # )
+    
+    # controller.env.add(tmp2)
+    
+    
+    
+    # tmp_ax = sg.Axes(0.1)
+    # tmp_ax.T = robot.fkine(robot.q)
+    # controller.env.add(tmp_ax)
 
     control_loop(blackboard)
