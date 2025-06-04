@@ -134,7 +134,7 @@ def control_loop(blackboard):
             #     ...
         # Move to assigned target  
         elif action == "move_to_target":
-            if controller.get_spatial_error() < 0.3 or controller.get_horizontal_base_error() < 0.9:
+            if np.sum(controller.get_spatial_error()) < 0.3 or controller.get_horizontal_base_error() < 0.9:
                 qd = controller.step_robot_no_base()
             else:
                 qd = controller.step_robot_no_arm()

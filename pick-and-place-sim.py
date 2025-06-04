@@ -162,7 +162,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
                     self.time = time.time()
                 elif time.time() - self.time >= self.timeout:
                     self.time = None
-                    if np.sum(controller.get_spatial_error()) < controller.arrived_threshold or secondary_arrived:
+                    if secondary_arrived:
                         blackboard.set("robot_action", "idle")
                         return py_trees.common.Status.SUCCESS
                     
@@ -188,7 +188,7 @@ class CloseGripper(py_trees.behaviour.Behaviour):
         
     def update(self):
         # 2 second grab delay
-        if time.time() - self.pub_time >= 2.0:
+        if time.time() - self.pub_time >= 0.2:
             sta = blackboard.get("gripper_status")
             if sta == 0x01 or sta == 0x02:
                 return py_trees.common.Status.SUCCESS
@@ -211,7 +211,7 @@ class OpenGripper(py_trees.behaviour.Behaviour):
         
     def update(self):
         # 2 second grab delay
-        if time.time() - self.pub_time >= 2.0:
+        if time.time() - self.pub_time >= 0.2:
             return py_trees.common.Status.SUCCESS
         else:
             return py_trees.common.Status.RUNNING
@@ -335,7 +335,7 @@ if __name__ == "__main__":
     blackboard.set("robot_enabled", False)
     blackboard.set("gripper_status", 0x01) # will be set via ROS callback
     
-    blackboard.set("markers", {"1": [1, 1, 0.7], "2": [-2, 0, 0.6]})
+    blackboard.set("markers", {"1": [1, 1, 0.7], "2": [-1.5, -2, 0.6]})
     
     input_thread = threading.Thread(target=get_user_input, daemon=True)
     input_thread.start()

@@ -25,7 +25,8 @@ class Controller():
         robot.q = robot.qr
         
         # add the robot to the environment
-        self.env.add(robot, collision_alpha=1, robot_alpha=0.2)
+        # self.env.add(robot, collision_alpha=1, robot_alpha=0.2)
+        self.env.add(robot)
         
         self.dt = dt
         self.constraints = constraints
@@ -150,7 +151,7 @@ class Controller():
         Y = 0.01
 
         # Quadratic component of objective function
-        Q = np.eye(self.robot.n + 6)
+        Q = np.eye(self.robot.n + 6 + 3)
 
         # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
         Q[: self.robot.n, : self.robot.n] *= Y
@@ -159,19 +160,21 @@ class Controller():
         Q[1, 1] *= 300.0 / etxy
 
         # Slack component of Q
-        Q[self.robot.n :, self.robot.n :] = (1.0 / etxy) * np.eye(6)
+        Q[self.robot.n : self.robot.n + 6, self.robot.n : self.robot.n + 6] = (1.0 / etxy) * np.eye(6)
+        Q[self.robot.n + 6 :, self.robot.n + 6 :] =  10 * np.eye(3)
+        
         # servo_gain = 1.5 + 0.75/(np.power(np.e,(7.5 - 5 * self.get_spatial_error())) + 1)
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
 
         v[3:] *= 1.3 # emphasise angular error
 
         # The equality contraints - ensure the end effector is moving in the correct path
-        Aeq = np.c_[self.robot.jacobe(self.robot.q), np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
+        Aeq = np.c_[self.robot.jacobe(self.robot.q), np.eye(6), np.zeros((6,3))] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
         beq = v.reshape((6,))
 
         # The inequality constraints for joint limit avoidance
-        Ain = np.zeros((self.robot.n + 6, self.robot.n + 6))
-        bin = np.zeros(self.robot.n + 6)
+        Ain = np.zeros((self.robot.n + 6 + 3, self.robot.n + 6 + 3))
+        bin = np.zeros(self.robot.n + 6 + 3)
 
         # The minimum angle (in radians) in which the joint is allowed to approach
         # to its limit
@@ -188,10 +191,11 @@ class Controller():
         current_yaw_relative = sm.base.tr2rpy(self.robot.fkine(self.robot.q, include_base=False).A)[2]
         
         # upper bound inequality constraints on end-effector orientation
-        Ain2 = np.zeros((6, self.robot.n + 6))
+        Ain2 = np.zeros((6, self.robot.n + 6 + 3))
         bin2 = np.full(6, np.inf)
         
-        Ain2[: self.robot.n, : self.robot.n] = self.robot.jacobe(self.robot.q)
+        Ain2[:, : self.robot.n] = self.robot.jacobe(self.robot.q)
+        Ain2[3:, self.robot.n+6 :] = np.eye(3) # slack for soft constraints
         
         end_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, start=self.robot.links[20]).A)[1]
         yaw_region = self.constraints[5]
@@ -202,10 +206,11 @@ class Controller():
         #     bin2[5] = (yaw_region - current_yaw_relative)/self.dt
             
         # lower bound inequality constraints on end-effector orientation
-        Ain3 = np.zeros((6, self.robot.n + 6))
+        Ain3 = np.zeros((6, self.robot.n + 6 + 3))
         bin3 = np.full(6, np.inf)
         
-        Ain3[: self.robot.n, : self.robot.n] = -self.robot.jacobe(self.robot.q)
+        Ain3[:, : self.robot.n] = -self.robot.jacobe(self.robot.q)
+        Ain3[3:, self.robot.n+6 :] = np.eye(3) # slack for soft constraints
         
         bin3[3] = -(self.constraints[0] - current_orientation[0])/self.dt
         bin3[4] = -(self.constraints[2] - current_orientation[1])/self.dt
@@ -219,7 +224,7 @@ class Controller():
 
         # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
         c = np.concatenate(
-            (np.zeros(2), -self.robot.jacobm(self.robot.q, start=self.robot.links[17]).reshape((self.robot.n - 2,)), np.zeros(6))
+            (np.zeros(2), -self.robot.jacobm(self.robot.q, start=self.robot.links[17]).reshape((self.robot.n - 2,)), np.zeros(6), np.zeros(3))
         )
 
         # Get base to face end-effector - changes rotational movement of the base to correct orientation
@@ -230,8 +235,8 @@ class Controller():
         c[0] = -ε
 
         # The lower and upper bounds on the joint velocity and slack variable
-        lb = -np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(6)]
-        ub = np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(6)]
+        lb = -np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
+        ub = np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
         
         # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
         qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
@@ -266,13 +271,14 @@ class Controller():
         Y = 0.01
 
         # Quadratic component of objective function
-        Q = np.eye(self.robot.n-2 + 6)
+        Q = np.eye(self.robot.n-2 + 6 + 3)
 
         # Joint velocity component of Q
         Q[: self.robot.n-2, : self.robot.n-2] *= Y
 
         # Slack component of Q
-        Q[self.robot.n-2 :, self.robot.n-2 :] = (1.0 / etxy) * np.eye(6)
+        Q[self.robot.n-2 : self.robot.n-2+6, self.robot.n-2 : self.robot.n-2+6] = (1.0 / etxy) * np.eye(6)
+        Q[self.robot.n-2 + 6 :, self.robot.n-2 + 6 :] =  10 * np.eye(3)
 
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
 
@@ -280,12 +286,12 @@ class Controller():
         # v[:3] *= 3.0
         
         # The equality contraints - ensure the end effector is moving in the correct path
-        Aeq = np.c_[self.robot.jacobe(self.robot.q)[:,2:], np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
+        Aeq = np.c_[self.robot.jacobe(self.robot.q)[:,2:], np.eye(6), np.zeros((6,3))] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
         beq = v.reshape((6,))
 
         # The inequality constraints for joint limit avoidance
-        Ain = np.zeros((self.robot.n-2 + 6, self.robot.n-2 + 6))
-        bin = np.zeros(self.robot.n-2 + 6)
+        Ain = np.zeros((self.robot.n-2 + 6 + 3, self.robot.n-2 + 6 + 3))
+        bin = np.zeros(self.robot.n-2 + 6 + 3)
 
         # The minimum angle (in radians) in which the joint is allowed to approach
         # to its limit
@@ -306,21 +312,23 @@ class Controller():
         end_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, start=self.robot.links[20]).A)[1]
         
         # upper bound inequality constraints on end-effector orientation
-        Ain2 = np.zeros((6, self.robot.n + 6-2))
+        Ain2 = np.zeros((6, self.robot.n-2 + 6 + 3))
         
         bin2 = np.full(6, np.inf)
         
         Ain2[:, : self.robot.n-2] = self.robot.jacobe(self.robot.q)[:,2:]
+        Ain2[3:, self.robot.n-2+6 :] = np.eye(3) # slack for soft constraints
         
         bin2[3] = (self.constraints[1] - current_orientation[0])/self.dt
         bin2[4] = (self.constraints[3] - current_orientation[1])/self.dt
         bin2[5] = (self.constraints[5] - end_yaw)/self.dt
             
         # lower bound inequality constraints on end-effector orientation
-        Ain3 = np.zeros((6, self.robot.n-2 + 6))
+        Ain3 = np.zeros((6, self.robot.n-2 + 6 + 3))
         bin3 = np.full(6, np.inf)
         
         Ain3[:, : self.robot.n-2] = -self.robot.jacobe(self.robot.q)[:,2:]
+        Ain3[3:, self.robot.n-2+6 :] = np.eye(3) # slack for soft constraints
         
         bin3[3] = -(self.constraints[0] - current_orientation[0])/self.dt
         bin3[4] = -(self.constraints[2] - current_orientation[1])/self.dt 
@@ -332,12 +340,12 @@ class Controller():
 
         # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
         c = np.concatenate(
-            (-self.robot.jacobm(self.robot.q, start=self.robot.links[17]).reshape((self.robot.n - 2,)), np.zeros(6))
+            (-self.robot.jacobm(self.robot.q, start=self.robot.links[17]).reshape((self.robot.n - 2,)), np.zeros(6), np.zeros(3))
         )
 
         # The lower and upper bounds on the joint velocity and slack variable
-        lb = -np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6)]
-        ub = np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6)]
+        lb = -np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
+        ub = np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
         
         # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
         qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
