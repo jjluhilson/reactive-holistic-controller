@@ -1,0 +1,27 @@
+0.0000: Start
+21.4795: Successful grasp
+22.3523: readying
+30.0716: ready
+55.0968: Opening Gripper
+59.5190: readying
+65.5012: ready
+65.5017: Finishing with status Status.SUCCESS
+
+0.0000: Start
+22.3052: Successful grasp
+23.1494: readying
+31.4735: ready
+56.6522: Opening Gripper
+61.1661: readying
+67.1565: ready
+67.1602: Finishing with status Status.SUCCESS
+
+0.0000: Start
+21.4358: Successful grasp
+22.2866: readying
+30.2844: ready
+55.3955: Opening Gripper
+59.8023: readying
+65.8838: ready
+65.8852: Finishing with status Status.SUCCESS
+

@@ -29,6 +29,8 @@ controller = Controller(robot, realtime=False, headless=True)
 
 base_closeness = 1.2
 
+start_time = None
+
 
 def callback_tf(msg, blackboard):
     """Callback function to receive ROS messages."""
@@ -87,11 +89,15 @@ class RobotReady(py_trees.behaviour.Behaviour):
         self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
 
     def initialise(self):
-        write_to_log("readying")
+        global start_time
+        if start_time is not None:
+            write_to_log("readying")
 
     def update(self):
         if controller.in_start_position():
-            write_to_log("ready")
+            global start_time
+            if start_time is not None:
+                write_to_log("ready")
             return py_trees.common.Status.SUCCESS
         else:
             if blackboard.get("robot_action") != "init":

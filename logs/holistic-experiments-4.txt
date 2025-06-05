@@ -1,0 +1,16 @@
+0.0000: Start
+0.0000: Start
+15.8643: Successful grasp
+34.7602: Opening Gripper
+51.8210: Finishing with status Status.SUCCESS
+
+0.0000: Start
+16.1042: Successful grasp
+34.7819: Opening Gripper
+52.0334: Finishing with status Status.SUCCESS
+
+0.0000: Start
+15.9284: Successful grasp
+34.7027: Opening Gripper
+51.9114: Finishing with status Status.SUCCESS
+

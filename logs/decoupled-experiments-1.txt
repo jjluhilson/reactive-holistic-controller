@@ -8,3 +8,12 @@
 65.4985: Opening Gripper
 75.6513: Finishing with status Status.SUCCESS
 
+0.0000: Start
+27.5081: Successful grasp
+28.3788: readying
+35.4708: ready
+65.2692: Opening Gripper
+69.6853: readying
+75.3871: ready
+75.3877: Finishing with status Status.SUCCESS
+
