@@ -1,0 +1,10 @@
+0.0000: Start
+28.0635: Successful grasp
+65.9858: Opening Gripper
+70.4261: Finishing with status Status.SUCCESS - didnt fully retreat
+
+0.0000: Start
+28.5874: Successful grasp
+65.4985: Opening Gripper
+75.6513: Finishing with status Status.SUCCESS
+

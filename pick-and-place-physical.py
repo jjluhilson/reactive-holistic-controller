@@ -25,6 +25,8 @@ send_qd_lock = threading.Lock()
 
 robot = AMIGA()
 
+start_time = None
+
 controller = Controller(robot, realtime=False, headless=True)
 
 
@@ -251,6 +253,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
                     if self.timeout_success:
                         return py_trees.common.Status.SUCCESS
                     else:
+                        write_to_log("Failed Reach")
                         return py_trees.common.Status.FAILURE
                     
             return py_trees.common.Status.RUNNING
@@ -276,9 +279,11 @@ class CloseGripper(py_trees.behaviour.Behaviour):
             sta = blackboard.get("gripper_status")
             if sta == 0x01 or sta == 0x02:
                 # print("Successful grasp")
+                write_to_log("Successful grasp")
                 return py_trees.common.Status.SUCCESS
             elif sta == 0x03:
                 # print("Failed grasp")
+                write_to_log("Failed grasp")
                 return py_trees.common.Status.FAILURE
             else:
                 return py_trees.common.Status.RUNNING # in case grab hasnt finished yet
@@ -296,6 +301,7 @@ class OpenGripper(py_trees.behaviour.Behaviour):
     def initialise(self):
         # print("Opening Gripper")
         blackboard.set("send_gripper", 0.0)
+        write_to_log("Opening Gripper")
         # publish ROS message
         self.pub_time = time.time()
         
@@ -352,13 +358,13 @@ def create_tree():
     grab.add_children([CloseGripper(), grab_recovery_fail])
     retry_grab = py_trees.decorators.Retry(name="Retry Grab", child=grab, num_failures=2)
     
-    # Pick sequence 2.909, -1.245,
+    # Pick sequence 3.420, -1.315
     pick_task = py_trees.composites.Sequence("Pick Task", memory=True)
-    pick_task.add_children([SetTargetPosition([2.91, -1.25, 0.7]), create_search_and_move("1", [-0.25,0,0.06], name="Pick Search and Move"), create_search_and_move_with_retries("1", [-0.008,0,0.048], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.1, 0, 0.15]), RobotReach(timeout=4, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
+    pick_task.add_children([SetTargetPosition([3.42, -1.31, 0.7]), create_search_and_move("1", [-0.25,0,0.06], threshold_xy=0.12, name="Pick Search and Move"), create_search_and_move_with_retries("1", [-0.008,0,0.048], name="Pick Search and Move"), retry_grab, RobotRetreat([-0.1, 0, 0.15]), RobotReach(timeout=4, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
     
-    # Place sequence -0.282, -0.455
+    # Place sequence 0.191, -0.723
     place_task = py_trees.composites.Sequence("Place Task", memory=True)
-    place_task.add_children([SetTargetPosition([-0.28, -0.46, 0.7]), create_search_and_move("2", [-0.4,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.1], threshold_xy=0.08, threshold_z=0.015, timeout=5, name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
+    place_task.add_children([SetTargetPosition([0.19, -0.72, 0.7]), create_search_and_move("2", [-0.4,0,0.0], threshold_xy=0.12, name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.1], threshold_xy=0.16, threshold_z=0.015, timeout=3, name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
     
     # Assemble tree
     root.add_children([robot_ready, pick_task, place_task, RobotReady()])
@@ -371,7 +377,8 @@ def run_bt(tree, blackboard):
         tree.tick()
         if (tree.root.status != py_trees.common.Status.RUNNING):
             blackboard.set("running", False)
-            print(f"Finishing with status {tree.root.status}")
+            # print(f"Finishing with status {tree.root.status}")
+            write_to_log(f"Finishing with status {tree.root.status}\n")
             if tree.root.status == py_trees.common.Status.FAILURE:
                 poses = blackboard.get("previous_marker_poses")
                 if "1" not in poses:
@@ -443,15 +450,22 @@ def get_user_input(blackboard):
         if len(user_command) == 1:
             if user_command[0] == "go":
                 blackboard.set("robot_enabled", True)
+                global start_time
+                start_time = time.time()
+                write_to_log("Start")
             elif user_command[0] == "stop":
                 blackboard.set("robot_enabled", False)
             elif user_command[0] == "q":
                 blackboard.set("running", False)
 
-
+def write_to_log(string):
+    global start_time
+    current_time = time.time() - start_time
+    with io.open("logs/holistic-experiments.txt", "a", encoding="utf-8") as f:
+        f.write(f"{current_time:.4f}: {string}\n")
 
 if __name__ == "__main__":
-    print("Starting behavior tree and control loop...")
+    # print("Starting behavior tree and control loop...")
     robot.q[2:] = robot.qr[2:] * 1.2 # to prevent accidental pre-firing of ready
     
     blackboard = py_trees.blackboard.Blackboard()

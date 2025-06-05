@@ -86,8 +86,12 @@ class RobotReady(py_trees.behaviour.Behaviour):
         self.blackboard = self.attach_blackboard_client(name="Robot Ready")
         self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
 
+    def initialise(self):
+        write_to_log("readying")
+
     def update(self):
         if controller.in_start_position():
+            write_to_log("ready")
             return py_trees.common.Status.SUCCESS
         else:
             if blackboard.get("robot_action") != "init":
@@ -246,7 +250,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
                     # print("setting timeout current time")
                     self.time = time.time()
                 elif time.time() - self.time >= self.timeout:
-                    print("timed out")
+                    # print("timed out")
                     self.time = None
 
                     if secondary_arrived:
@@ -256,6 +260,7 @@ class RobotReach(py_trees.behaviour.Behaviour):
                     if self.timeout_success:
                         return py_trees.common.Status.SUCCESS
                     else:
+                        write_to_log("Failed Reach")
                         return py_trees.common.Status.FAILURE
                     
             return py_trees.common.Status.RUNNING
@@ -270,7 +275,7 @@ class CloseGripper(py_trees.behaviour.Behaviour):
         self.pub_time = None
 
     def initialise(self):
-        print("Closing Gripper")
+        # print("Closing Gripper")
         # publish ROS message
         blackboard.set("send_gripper", 2.0)
         self.pub_time = time.time()
@@ -280,10 +285,12 @@ class CloseGripper(py_trees.behaviour.Behaviour):
         if time.time() - self.pub_time >= 2.0:
             sta = blackboard.get("gripper_status")
             if sta == 0x01 or sta == 0x02:
-                print("Successful grasp")
+                # print("Successful grasp")
+                write_to_log("Successful grasp")
                 return py_trees.common.Status.SUCCESS
             elif sta == 0x03:
-                print("Failed grasp")
+                # print("Failed grasp")
+                write_to_log("Failed grasp")
                 return py_trees.common.Status.FAILURE
             else:
                 return py_trees.common.Status.RUNNING # in case grab hasnt finished yet
@@ -299,7 +306,8 @@ class OpenGripper(py_trees.behaviour.Behaviour):
         self.pub_time = None
 
     def initialise(self):
-        print("Opening Gripper")
+        # print("Opening Gripper")
+        write_to_log("Opening Gripper")
         blackboard.set("send_gripper", 0.0)
         # publish ROS message
         self.pub_time = time.time()
@@ -366,7 +374,7 @@ def create_tree():
     place_task.add_children([SetTargetPosition([-0.28, -0.46, 0.7]), create_search_and_move("2", [-0.4,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.12], threshold_xy=0.08, threshold_z=0.015, timeout=6, name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
     
     # Assemble tree
-    root.add_children([robot_ready, pick_task, place_task])
+    root.add_children([robot_ready, pick_task, place_task, RobotReady()])
     
     return py_trees.trees.BehaviourTree(root)
 
@@ -376,13 +384,14 @@ def run_bt(tree, blackboard):
         tree.tick()
         if (tree.root.status != py_trees.common.Status.RUNNING):
             blackboard.set("running", False)
-            print(f"Finishing with status {tree.root.status}")
-            if tree.root.status == py_trees.common.Status.FAILURE:
-                poses = blackboard.get("previous_marker_poses")
-                if "1" not in poses:
-                    print("never found object")
-                if "2" not in poses:
-                    print("never found placement location")
+            # print(f"Finishing with status {tree.root.status}")
+            write_to_log(f"Finishing with status {tree.root.status}\n")
+            # if tree.root.status == py_trees.common.Status.FAILURE:
+            #     poses = blackboard.get("previous_marker_poses")
+            #     # if "1" not in poses:
+            #     #     print("never found object")
+            #     # if "2" not in poses:
+            #     #     print("never found placement location")
             break
         time.sleep(0.1)  # 10 Hz
 
@@ -453,15 +462,22 @@ def get_user_input(blackboard):
         if len(user_command) == 1:
             if user_command[0] == "go":
                 blackboard.set("robot_enabled", True)
+                global start_time
+                start_time = time.time()
+                write_to_log("Start")
             elif user_command[0] == "stop":
                 blackboard.set("robot_enabled", False)
             elif user_command[0] == "q":
                 blackboard.set("running", False)
 
-
+def write_to_log(string):
+    global start_time
+    current_time = time.time() - start_time
+    with io.open("logs/decoupled-experiments.txt", "a", encoding="utf-8") as f:
+        f.write(f"{current_time:.4f}: {string}\n")
 
 if __name__ == "__main__":
-    print("Starting behavior tree and control loop...")
+    # print("Starting behavior tree and control loop...")
     robot.q[2:] = robot.qr[2:] * 1.2 # to prevent accidental pre-firing of ready
     
     blackboard = py_trees.blackboard.Blackboard()
