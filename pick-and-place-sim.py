@@ -18,7 +18,9 @@ lock = threading.Lock()
 
 robot = AMIGA()
 
-controller = Controller(robot, realtime=False)
+start_time = None
+
+controller = Controller(robot, realtime=False, headless=True)
 
 # Condition - is the robot in a suitable ready position
 class IsRobotReady(py_trees.behaviour.Behaviour):
@@ -182,7 +184,8 @@ class CloseGripper(py_trees.behaviour.Behaviour):
         self.pub_time = None
 
     def initialise(self):
-        print("Closing Gripper")
+        # print("Closing Gripper")
+        write_to_log("Closing Gripper")
         # publish ROS message
         self.pub_time = time.time()
         
@@ -205,7 +208,8 @@ class OpenGripper(py_trees.behaviour.Behaviour):
         self.pub_time = None
 
     def initialise(self):
-        print("Opening Gripper")
+        # print("Opening Gripper")
+        write_to_log("Opening Gripper")
         # publish ROS message
         self.pub_time = time.time()
         
@@ -280,6 +284,7 @@ def run_bt(tree, blackboard):
         if (tree.root.status != py_trees.common.Status.RUNNING):
             blackboard.set("running", False)
             print(f"Finishing with status {tree.root.status}")
+            write_to_log(f"Finishing with status {tree.root.status}\n")
             break
         time.sleep(0.1)  # 10 Hz
 
@@ -313,6 +318,11 @@ def control_loop(blackboard):
     
     controller.hold_env()
 
+def write_to_log(string):
+    global start_time
+    current_time = time.time() - start_time
+    with io.open("logs/pick-and-place-sim.txt", "a", encoding="utf-8") as f:
+        f.write(f"{current_time:.4f}: {string}\n")
 
 def get_user_input():
     while True:
@@ -321,6 +331,8 @@ def get_user_input():
         if len(user_command) == 1:
             if user_command[0] == "go":
                 blackboard.set("robot_enabled", True)
+                global start_time
+                start_time = time.time()
             elif user_command[0] == "stop":
                 blackboard.set("robot_enabled", False)
                 
@@ -348,8 +360,14 @@ if __name__ == "__main__":
     
     dot_graph = py_trees.display.dot_tree(bt.root, with_blackboard_variables=True)
     dot_graph.set_name("my_behavior_tree")
-    with io.open("pick-and-place-sim-blackboard.dot", "w", encoding="utf-8") as f:
+    with io.open("graphs/pick-and-place-sim-blackboard.dot", "w", encoding="utf-8") as f:
         f.write(dot_graph.to_string())
+    
+    dot_graph = py_trees.display.dot_tree(bt.root, with_blackboard_variables=False)
+    dot_graph.set_name("my_behavior_tree")
+    with io.open("graphs/pick-and-place-sim.dot", "w", encoding="utf-8") as f:
+        f.write(dot_graph.to_string())
+
 # rankdir=LR;
 # ranksep=0.25;
 # nodesep=0.3;

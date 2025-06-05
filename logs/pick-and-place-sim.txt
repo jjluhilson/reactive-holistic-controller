@@ -1,0 +1,4 @@
+7.4090: Closing Gripper
+23.7159: Opening Gripper
+25.1706: Finishing with status Status.SUCCESS
+

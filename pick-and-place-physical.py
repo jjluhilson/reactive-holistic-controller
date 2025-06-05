@@ -338,7 +338,7 @@ def create_search_and_move(id,  grasp_offset=[0,0,0], threshold_xy=0.05, thresho
 def create_tree():
     # Root node
     root = py_trees.composites.Sequence("Root", memory=True)
-     
+    
     # Get robot into initialisation position
     robot_ready = RobotReady()
     
@@ -358,7 +358,7 @@ def create_tree():
     
     # Place sequence -0.282, -0.455
     place_task = py_trees.composites.Sequence("Place Task", memory=True)
-    place_task.add_children([SetTargetPosition([-0.28, -0.46, 0.7]), create_search_and_move("2", [-0.4,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.1], threshold_xy=0.08, threshold_z=0.025, timeout=6, name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
+    place_task.add_children([SetTargetPosition([-0.28, -0.46, 0.7]), create_search_and_move("2", [-0.4,0,0.0], name="Place Search and Move"), create_search_and_move_with_retries("2", [-0.3,0,-0.1], threshold_xy=0.08, threshold_z=0.015, timeout=5, name="Place Search and Move"), OpenGripper(), RobotRetreat([-0.2, 0, 0.2]), RobotReach(timeout=5, timeout_success=True, arrived_threshold_xy=0.16, arrived_threshold_z=0.06)])
     
     # Assemble tree
     root.add_children([robot_ready, pick_task, place_task, RobotReady()])
