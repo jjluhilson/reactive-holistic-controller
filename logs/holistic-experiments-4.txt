@@ -1,5 +1,4 @@
 0.0000: Start
-0.0000: Start
 15.8643: Successful grasp
 34.7602: Opening Gripper
 51.8210: Finishing with status Status.SUCCESS
