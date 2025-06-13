@@ -488,7 +488,7 @@ if __name__ == "__main__":
     rospy.Subscriber("/zed/position", String, callback_zed, callback_args=blackboard)
     
     # Create ROS publishers
-    cmd_vel_publisher = rospy.Publisher('cmd_vel', Twist, queue_size=10)
+    cmd_vel_publisher = rospy.Publisher('/cmd_vel', Twist, queue_size=10)
     joint_vel_publisher = rospy.Publisher('/joint_group_vel_controller/command', Float64MultiArray, queue_size=10)
     gripper_pos_publisher = rospy.Publisher('/robotiq_3f_gripper_modbus_tcp_node/robotiq_3f_hand_simple_controller/command', Float64MultiArray, queue_size=10)
     # Publisher frequency

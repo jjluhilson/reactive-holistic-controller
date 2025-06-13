@@ -20,7 +20,7 @@ robot = AMIGA()
 
 start_time = None
 
-controller = Controller(robot, realtime=False, headless=True)
+controller = Controller(robot, realtime=False, headless=False)
 
 # Condition - is the robot in a suitable ready position
 class IsRobotReady(py_trees.behaviour.Behaviour):

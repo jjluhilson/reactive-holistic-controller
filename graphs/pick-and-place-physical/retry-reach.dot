@@ -1,0 +1,36 @@
+digraph my_behavior_tree {
+ordering=out;
+graph [fontname="times-roman"];
+node [fontname="times-roman"];
+edge [fontname="times-roman"];
+ranksep=0.3;
+"Retry Reach" [label="Retry Reach", shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
+"Reach with Recovery" [label="Ⓜ Reach with Recovery", shape=octagon, style=filled, fillcolor=cyan, fontsize=9, fontcolor=black];
+"Retry Reach" -> "Reach with Recovery";
+"Robot Reach" [label="Robot Reach", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Reach with Recovery" -> "Robot Reach";
+"SuccessIsFailure" [label="SuccessIsFailure", shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
+"Reach with Recovery" -> "SuccessIsFailure";
+"Reach Retreat" [label="Ⓜ Reach Retreat", shape=box, style=filled, fillcolor=orange, fontsize=9, fontcolor=black];
+"SuccessIsFailure" -> "Reach Retreat";
+"Robot Retreat" [label="Robot Retreat", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Reach Retreat" -> "/search" [color=blue, constraint=false, weight=0];
+"Reach Retreat" -> "Robot Retreat";
+"Robot Reach*" [label="Robot Reach*", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Reach Retreat" -> "Robot Reach*";
+subgraph Blackboard {
+id=Blackboard;
+label=Blackboard;
+rank=sink;
+"/search" [label="/search: False", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/running" [label="/running: True", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/robot_enabled" [label="/robot_enabled: False", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/arm_state" [label="/arm_state: [1.57037794589996...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/robot_action" [label="/robot_action: idle", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/gripper_status" [label="/gripper_status: 3", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/send_gripper" [label="/send_gripper: 0.0", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/previous_marker_poses" [label="/previous_marker_poses: {}", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/markers" [label="/markers: {'1': [1.95141151...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/send_qd" [label="/send_qd: [0. 0. 0. 0. 0. 0...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+}
+}

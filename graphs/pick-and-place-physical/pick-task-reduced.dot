@@ -1,0 +1,55 @@
+digraph my_behavior_tree {
+ordering=out;
+graph [fontname="times-roman"];
+node [fontname="times-roman"];
+edge [fontname="times-roman"];
+ranksep=0.25;
+"Pick Task" [label="Ⓜ Pick Task", shape=box, style=filled, fillcolor=orange, fontsize=9, fontcolor=black];
+"Set Target" [label="Set Target", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Pick Task" -> "Set Target";
+"Search and Move" [label="Search and Move\nSuccessOnOne", shape=parallelogram, style=filled, fillcolor=gold, fontsize=9, fontcolor=black];
+"Pick Task" -> "Search and Move";
+"Search" [label="Search", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Search and Move" -> "Search";
+"Robot Reach" [label="Robot Reach", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Search and Move" -> "Robot Reach";
+"Search and Move*" [label="Search and Move*\nSuccessOnOne", shape=parallelogram, style=filled, fillcolor=gold, fontsize=9, fontcolor=black];
+"Pick Task" -> "Search and Move*";
+"Search*" [label="Search*", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Search and Move*" -> "Search*";
+"Retry Reach" [label="Retry Reach", shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
+"Search and Move*" -> "Retry Reach";
+"Retry Grab" [label="Retry Grab", shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
+"Pick Task" -> "Retry Grab";
+Grab [label="Ⓜ Grab", shape=octagon, style=filled, fillcolor=cyan, fontsize=9, fontcolor=black];
+"Retry Grab" -> Grab;
+"Close Gripper" [label="Close Gripper", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+Grab -> "Close Gripper";
+"Grab Recovery Decorator" [label="Grab Recovery Decorator", shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
+Grab -> "Grab Recovery Decorator";
+"Grab Recovery" [label="Ⓜ Grab Recovery", shape=box, style=filled, fillcolor=orange, fontsize=9, fontcolor=black];
+"Grab Recovery Decorator" -> "Grab Recovery";
+"Robot Retreat" [label="Robot Retreat", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Pick Task" -> "Robot Retreat";
+"Robot Reach*" [label="Robot Reach*", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Pick Task" -> "Robot Reach*";
+"/search" -> "Search" [color=green, constraint=false, weight=0];
+"/search" -> "Search*" [color=green, constraint=false, weight=0];
+"Robot Reach" -> "/search" [style=invis]
+"/search" [label="/search: False", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false, rank=4];
+subgraph Blackboard {
+id=Blackboard;
+label=Blackboard;
+rank=sink;
+// "/running" [label="/running: True", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/robot_enabled" [label="/robot_enabled: False", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/search" [label="/search: False", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/arm_state" [label="/arm_state: [1.57037794589996...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/robot_action" [label="/robot_action: idle", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/gripper_status" [label="/gripper_status: 3", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/send_gripper" [label="/send_gripper: 0.0", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/previous_marker_poses" [label="/previous_marker_poses: {}", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/markers" [label="/markers: {'1': [1.95141151...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+// "/send_qd" [label="/send_qd: [0. 0. 0. 0. 0. 0...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+}
+}

@@ -6,24 +6,20 @@ edge [fontname="times-roman"];
 Root [label="Ⓜ Root", shape=box, style=filled, fillcolor=orange, fontsize=9, fontcolor=black];
 "Robot Ready" [label="Robot Ready", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
 Root -> "Robot Ready";
-RepeatReach [label=RepeatReach, shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
-Root -> RepeatReach;
+"Repeat Reach" [label="Repeat Reach", shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
+Root -> "Repeat Reach";
 "Random Reach" [label="Ⓜ Random Reach", shape=box, style=filled, fillcolor=orange, fontsize=9, fontcolor=black];
-RepeatReach -> "Random Reach";
+"Repeat Reach" -> "Random Reach";
 "Random Target" [label="Random Target", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
 "Random Reach" -> "Random Target";
+"Reach or Reset" [label="Ⓜ Reach or Reset", shape=octagon, style=filled, fillcolor=cyan, fontsize=9, fontcolor=black];
+"Random Reach" -> "Reach or Reset";
 "Robot Reach" [label="Robot Reach", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
-"Random Reach" -> "Robot Reach";
+"Reach or Reset" -> "Robot Reach";
+SuccessIsFailure [label=SuccessIsFailure, shape=ellipse, style=filled, fillcolor=ghostwhite, fontsize=9, fontcolor=black];
+"Reach or Reset" -> SuccessIsFailure;
 "Robot Ready*" [label="Robot Ready*", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
-"Random Reach" -> "Robot Ready*";
-"Robot Ready*" -> "/robot_action" [color=blue, constraint=false, weight=0];
-"Robot Ready" -> "/robot_action" [color=blue, constraint=false, weight=0];
-"Robot Reach" -> "/robot_action" [color=blue, constraint=false, weight=0];
-subgraph Blackboard {
-id=Blackboard;
-label=Blackboard;
-rank=sink;
-"/robot_action" [label="/robot_action: init", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
-"/running" [label="/running: True", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
-}
+SuccessIsFailure -> "Robot Ready*";
+"Robot Ready**" [label="Robot Ready**", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
+"Random Reach" -> "Robot Ready**";
 }

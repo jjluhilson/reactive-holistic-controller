@@ -102,20 +102,20 @@ Root -> "Place Task";
 "Place Task" -> "Robot Retreat*****";
 "Robot Reach*********" [label="Robot Reach*********", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
 "Place Task" -> "Robot Reach*********";
+"/gripper_status" -> "Close Gripper" [color=green, constraint=false, weight=0];
+"Robot Ready" -> "/robot_action" [color=blue, constraint=false, weight=0];
 "/markers" -> "Pick Search*" [color=green, constraint=false, weight=0];
 "/markers" -> "Pick Search*" [color=green, constraint=false, weight=0];
 "/markers" -> "Pick Search*" [color=green, constraint=false, weight=0];
 "/markers" -> "Place Search" [color=green, constraint=false, weight=0];
-"Robot Ready" -> "/robot_action" [color=blue, constraint=false, weight=0];
-"/gripper_status" -> "Close Gripper" [color=green, constraint=false, weight=0];
 subgraph Blackboard {
 id=Blackboard;
 label=Blackboard;
 rank=sink;
-"/markers" [label="/markers: {'1': [1, 1, 0.7]...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
 "/robot_enabled" [label="/robot_enabled: False", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
-"/robot_action" [label="/robot_action: init", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
 "/gripper_status" [label="/gripper_status: 1", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+"/robot_action" [label="/robot_action: init", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
+"/markers" [label="/markers: {'1': [1, 1, 0.7]...", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
 "/running" [label="/running: True", shape=box, style=filled, color=blue, fillcolor=white, fontsize=8, fontcolor=blue, width=0, height=0, fixedsize=false];
 }
 }

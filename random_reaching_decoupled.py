@@ -8,13 +8,17 @@ import io
 import threading
 import time
 
+from threading import Lock
+
 import roboticstoolbox as rtb
 import spatialgeometry as sg
 import spatialmath as sm
 
 robot = AMIGA()
 
-controller = Controller(robot, realtime=False)
+controller = Controller(robot, realtime=False, headless=False)
+
+lock = Lock()
 
 # Makes the robot become ready
 class RobotReady(py_trees.behaviour.Behaviour):
@@ -25,6 +29,9 @@ class RobotReady(py_trees.behaviour.Behaviour):
 
     def update(self):
         if controller.in_start_position():
+            lock.acquire()
+            controller.failed = False
+            lock.release()
             return py_trees.common.Status.SUCCESS
         else:
             if blackboard.get("robot_action") != "init":
@@ -38,11 +45,21 @@ class GenerateRandomTarget(py_trees.behaviour.Behaviour):
 
     def update(self):
         tmp = controller.ax_goal.T
-        tmp[:3,-1] = np.concatenate((np.random.uniform(-1.5, 1.5, size=2), [1.0]))
+        
+        radius = np.random.uniform(0, 2)
+        angle = np.random.uniform(0, 2 * np.pi)
+        
+        x = radius * np.cos(angle)
+        y = radius * np.sin(angle)
+        z = np.random.uniform(0.2, 1.3)
+        tmp[:3,-1] = [x, y, z]
+        # tmp[:3,-1] = [-0.2, -0.2, 2]
         # tmp[:3,-1] = [3, -3, 1]
         controller.ax_goal.T = tmp
         
+        lock.acquire()
         controller.arrived = False
+        lock.release()
         
         return py_trees.common.Status.SUCCESS
 
@@ -52,34 +69,72 @@ class RobotReach(py_trees.behaviour.Behaviour):
         super().__init__(name="Robot Reach")
         self.blackboard = self.attach_blackboard_client(name="Robot Reach")
         self.blackboard.register_key(key="robot_action", access=py_trees.common.Access.WRITE)
+        
+        self.time = None # time at which the end-effector becomes close to the target
+        self.timeout = 10 # time after becoming 'close' to target in which to reposition the robot
+        self.timeout2 = 30 # time after starting to fail
 
     def update(self):
-        if controller.failed:
+        lock.acquire()
+        arrived = controller.arrived
+        failed = controller.failed
+        lock.release()
+        
+        if failed:
             return py_trees.common.Status.FAILURE
-        if controller.arrived:
+        
+        if arrived:
             return py_trees.common.Status.SUCCESS
         else:
             if blackboard.get("robot_action") != "move_to_target":
                 blackboard.set("robot_action", "move_to_target")
+            elif np.sum(controller.get_spatial_error()) < 0.25 and self.timeout is not None:
+                if self.time is None:
+                    self.time = time.time()
+                elif time.time() - self.time >= self.timeout:
+                    print("timed out")
+                    self.time = None
+
+                    return py_trees.common.Status.FAILURE
+                
+            if self.timeout2 is not None:
+                if self.time is None:
+                    self.time = time.time()
+                elif time.time() - self.time >= self.timeout2:
+                    print("timed out 2")
+                    self.time = None
+
+                    return py_trees.common.Status.FAILURE
+                    
             return py_trees.common.Status.RUNNING
+    
+    def terminate(self, new_status):
+        self.time = None
 
 
-class SuccessCounter(py_trees.decorators.Decorator):
-    def __init__(self, name: str, child: py_trees.behaviour.Behaviour, target_successes: int):
+class RepeatTrial(py_trees.decorators.Decorator):
+    def __init__(self, name: str, child: py_trees.behaviour.Behaviour, num_trials: int):
         super().__init__(name=name, child=child)
-        self.target_successes = target_successes
+        self.num_trials = num_trials
+        self.trial = 0
         self.success_count = 0
 
     def update(self):
         child_status = self.decorated.status
         
-        if child_status == py_trees.common.Status.FAILURE:
-            return py_trees.common.Status.FAILURE
-
-        if child_status == py_trees.common.Status.SUCCESS:
-            self.success_count += 1
-
-        if self.success_count >= self.target_successes:
+        if child_status != py_trees.common.Status.RUNNING:
+            self.trial += 1
+            
+            if child_status == py_trees.common.Status.FAILURE:
+                print(f"{self.trial}: fail")
+                # return py_trees.common.Status.FAILURE
+                
+            if child_status == py_trees.common.Status.SUCCESS:
+                print(f"{self.trial}: success")
+                self.success_count += 1
+            
+        if self.trial >= self.num_trials:
+            print(f"{self.success_count} successes, {self.num_trials - self.success_count} failures")
             return py_trees.common.Status.SUCCESS
         else:
             return py_trees.common.Status.RUNNING
@@ -95,12 +150,16 @@ def create_tree():
     robot_reach = RobotReach()
     
     random_reach = py_trees.composites.Sequence("Random Reach", memory=True)
-    random_reach.add_children([generate_random_target, robot_reach, RobotReady()])
     
-    repeat_reach = SuccessCounter(
-        name="RepeatReach",
+    reach_or_reset = py_trees.composites.Selector("Reach or Reset", memory=True)
+    ready_fail = py_trees.decorators.SuccessIsFailure("SuccessIsFailure", RobotReady())
+    reach_or_reset.add_children([robot_reach, ready_fail])
+    random_reach.add_children([generate_random_target, reach_or_reset, RobotReady()])
+    
+    repeat_reach = RepeatTrial(
+        name="Repeat Reach",
         child=random_reach,
-        target_successes=100
+        num_trials=1000
     )
     
     root.add_children([robot_ready, repeat_reach])
@@ -128,23 +187,36 @@ def control_loop(blackboard):
             qd = controller.move_to_start_position()
             if qd is not None:
                 robot.qd = qd
-            if not controller.step_env():
-                blackboard.set("robot_action", "idle")
+            controller.step_env()
+            # if not controller.step_env():
+            #     blackboard.set("robot_action", "idle")
             # while True:
             #     ...
         # Move to assigned target  
         elif action == "move_to_target":
-            if np.sum(controller.get_spatial_error()) < 0.3 or controller.get_horizontal_base_error() < 0.9:
+            etxy, _ = controller.get_spatial_error()
+            # print(etxy)
+            # print(controller.get_horizontal_base_error(), "\n")
+            
+            lock.acquire()
+            # if etxy < 0.3 or controller.get_horizontal_base_error() < 1.0:
+            #     qd = controller.step_robot_no_base()
+            # else:
+            #     qd = controller.step_robot_no_arm()
+                
+            if etxy < 0.3 or (controller.get_horizontal_base_error() < 1.0 and controller.get_horizontal_base_error() > 0.5 and abs(controller.get_base_to_target_angle()) < 0.2):
                 qd = controller.step_robot_no_base()
             else:
                 qd = controller.step_robot_no_arm()
+            lock.release()
                 
             # print(f"{controller.get_horizontal_base_error():.3f}\t{controller.get_spatial_error():.3f}")
             
             if qd is not None:
                 robot.qd = qd
-            if not controller.step_env():
-                blackboard.set("robot_action", "idle")
+            controller.step_env()
+            # if not controller.step_env():
+            #     blackboard.set("robot_action", "idle")
         # Stay idle
         elif action == "idle":
             qd = np.zeros(8)

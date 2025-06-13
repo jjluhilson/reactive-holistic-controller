@@ -10,22 +10,21 @@ from pathlib import Path
 from amiga import AMIGA
 
 class Controller():
-    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.6, 0.9, -0.2, 0.2, -0.4, 0.4], realtime=True, headless=False): # load in the robot and create the environment
+    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.65, 0.95, -0.2, 0.2, -0.4, 0.4], realtime=True, headless=False):
         
-        # create the Swift environment
+        # Create the Swift environment
         self.env = swift.Swift()
         self.env.launch(realtime=realtime, headless=headless)
         
-        # create the goal axes
+        # Create the goal axes
         self.ax_goal = sg.Axes(0.1)
         self.env.add(self.ax_goal)
         
-        # get the robot ready
+        # Get the robot ready
         self.robot = robot
         robot.q = robot.qr
         
-        # add the robot to the environment
-        # self.env.add(robot, collision_alpha=1, robot_alpha=0.2)
+        # Add the robot to the environment
         self.env.add(robot)
         
         self.dt = dt
@@ -35,7 +34,7 @@ class Controller():
         self.arrived_threshold_xy = 0.05
         self.arrived_threshold_z = 0.008
         
-        # create the collision detection objects
+        # Create the collision detection objects
         file_path = Path().absolute() # for this to work, the script MUST be run from within the reactive-holistic-controller subdirectory
         
         # upper arm
@@ -92,11 +91,12 @@ class Controller():
         self.env.step(self.dt)
         
         if (self.check_collisions()):
-            self.env.add(self.upper_arm)
-            self.env.add(self.zed2)
-            self.env.add(self.gripper)
-            self.env.add(self.main_base)
-            self.env.add(self.lower_base)
+            self.failed=True
+            # self.env.add(self.upper_arm)
+            # self.env.add(self.zed2)
+            # self.env.add(self.gripper)
+            # self.env.add(self.main_base)
+            # self.env.add(self.lower_base)
             return False
         return True
     
@@ -107,11 +107,7 @@ class Controller():
         # Calculate spatial error
         wTe = self.robot.fkine(self.robot.q)
 
-        # eTeplin = self.ax_goal.T - wTe.A
-        # et_new = np.sum(np.abs(eTeplin[:3, -1]))
-
         eTep = np.linalg.inv(wTe) @ self.ax_goal.T
-        # et = np.sum(np.abs(eTep[:3, -1]))
         etxy = np.sum(np.abs(eTep[:2, -1]))
         etz = np.abs(eTep[2, -1])
 
@@ -124,27 +120,45 @@ class Controller():
         et = np.sum(np.abs(eTep[:2, -1]))
         return et
     
-    def generate_grasp_pose(self):
-        tpos = self.ax_goal.T[:3,-1]
-        pos = self.robot.fkine(self.robot._q, end=self.robot.links[23]).A[:3,-1]    
-        base_pos = self.robot.fkine(self.robot._q, end=self.robot.links[14]).A[:3,-1]
+    def get_base_to_target_angle(self):
+        base_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, end=self.robot.links[14]).A)[2]
         
-        d_e = tpos - pos
-        d_b = tpos - base_pos
-        end_effector_orientation = sm.base.tr2rpy(self.ax_goal.T)
+        base_pos = self.robot.fkine(self.robot.q, end=self.robot.links[14]).A[:3,-1]
+        tpos = self.ax_goal.T[:3,-1]
+        pos_diff = tpos - base_pos
+        yaw_from_robot = np.arctan2(pos_diff[1], pos_diff[0])
+        
+        theta_epsilon = base_yaw - yaw_from_robot
+        return theta_epsilon
     
-        new_roll = 0.8
+    def generate_grasp_pose(self):
+        # Get target position
+        tpos = self.ax_goal.T[:3,-1]
+        
+        # Get base position 
+        base_pos = self.robot.fkine(self.robot._q, end=self.robot.links[14]).A[:3,-1]
+        d_b = tpos - base_pos
+        
+        # Dynamic pitch update
+        # pos = self.robot.fkine(self.robot._q, end=self.robot.links[23]).A[:3,-1]   
+        # d_e = tpos - pos
         # new_pitch = np.clip(np.arctan2(-d_e[2], np.sqrt(d_e[0]**2 + d_e[1]**2)), self.constraints[2], self.constraints[3])
+    
+        # Updated grasp orientation
+        new_roll = 0.8
         new_pitch = 0.0
         new_yaw = np.arctan2(d_b[1], d_b[0])
         
+        # Form new target pose with updated orientation and apply this to the goal axes
         new_T = sm.base.rpy2tr(new_roll, new_pitch, new_yaw)
         new_T[:3,-1] = tpos
         self.ax_goal.T = new_T
     
     def step_robot(self):
+        # Update the grasp pose
         self.generate_grasp_pose()
         
+        # Get the spatial error
         etxy, etz = self.get_spatial_error()
 
         # Gain term (lambda) for control minimisation
@@ -157,55 +171,48 @@ class Controller():
         Q[: self.robot.n, : self.robot.n] *= Y
         # Q[:2, :2] *= 1.0 / et
         Q[0, 0] *= 1.0 / etxy
-        Q[1, 1] *= 300.0 / etxy
+        Q[1, 1] *= 1.0 / etxy # simulation
+        # Q[1, 1] *= 300.0 / etxy # physical
 
         # Slack component of Q
         Q[self.robot.n : self.robot.n + 6, self.robot.n : self.robot.n + 6] = (1.0 / etxy) * np.eye(6)
         Q[self.robot.n + 6 :, self.robot.n + 6 :] =  10 * np.eye(3)
         
-        # servo_gain = 1.5 + 0.75/(np.power(np.e,(7.5 - 5 * self.get_spatial_error())) + 1)
+        # Compute the target end-effector velocity
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
-
-        v[3:] *= 1.3 # emphasise angular error
+        v[3:] *= 1.3 # emphasise orientation error
 
         # The equality contraints - ensure the end effector is moving in the correct path
-        Aeq = np.c_[self.robot.jacobe(self.robot.q), np.eye(6), np.zeros((6,3))] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
+        Aeq = np.c_[self.robot.jacobe(self.robot.q), np.eye(6), np.zeros((6,3))]
         beq = v.reshape((6,))
 
         # The inequality constraints for joint limit avoidance
         Ain = np.zeros((self.robot.n + 6 + 3, self.robot.n + 6 + 3))
         bin = np.zeros(self.robot.n + 6 + 3)
 
-        # The minimum angle (in radians) in which the joint is allowed to approach
-        # to its limit
+        # The minimum angle (in radians) in which the joint is allowed to approach to its limit
         ps = 0.1
 
-        # The influence angle (in radians) in which the velocity damper
-        # becomes active
+        # The influence angle (in radians) in which the velocity damper becomes active
         pi = 0.9
 
         # Form the joint limit velocity damper
         Ain[: self.robot.n, : self.robot.n], bin[: self.robot.n] = self.robot.joint_velocity_damper(ps, pi, self.robot.n)
         
-        current_orientation = sm.base.tr2rpy(self.robot.fkine(self.robot.q).A)
-        current_yaw_relative = sm.base.tr2rpy(self.robot.fkine(self.robot.q, include_base=False).A)[2]
+        current_orientation = sm.base.tr2rpy(self.robot.fkine(self.robot.q, include_base=False).A)
         
-        # upper bound inequality constraints on end-effector orientation
+        # Upper bound inequality constraints on end-effector orientation
         Ain2 = np.zeros((6, self.robot.n + 6 + 3))
         bin2 = np.full(6, np.inf)
         
         Ain2[:, : self.robot.n] = self.robot.jacobe(self.robot.q)
         Ain2[3:, self.robot.n+6 :] = np.eye(3) # slack for soft constraints
         
-        end_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, start=self.robot.links[20]).A)[1]
-        yaw_region = self.constraints[5]
         bin2[3] = (self.constraints[1] - current_orientation[0])/self.dt
         bin2[4] = (self.constraints[3] - current_orientation[1])/self.dt
-        bin2[5] = (self.constraints[5] - end_yaw)/self.dt
-        # if (abs(current_yaw_relative) < yaw_region*1.5):
-        #     bin2[5] = (yaw_region - current_yaw_relative)/self.dt
+        bin2[5] = (self.constraints[5] - current_orientation[2])/self.dt
             
-        # lower bound inequality constraints on end-effector orientation
+        # Lower bound inequality constraints on end-effector orientation
         Ain3 = np.zeros((6, self.robot.n + 6 + 3))
         bin3 = np.full(6, np.inf)
         
@@ -214,31 +221,29 @@ class Controller():
         
         bin3[3] = -(self.constraints[0] - current_orientation[0])/self.dt
         bin3[4] = -(self.constraints[2] - current_orientation[1])/self.dt
-        bin2[5] = -(self.constraints[4] - end_yaw)/self.dt
-        # if (abs(current_yaw_relative) < yaw_region*1.5):
-        #     bin3[5] = -(-yaw_region - current_yaw_relative)/self.dt
+        bin3[5] = -(self.constraints[4] - current_orientation[2])/self.dt
         
-        # add all the constraints
+        # Combine the inequality constraints
         Ain = np.vstack([Ain, Ain2, Ain3])
         bin = np.hstack([bin, bin2, bin3])
 
-        # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
+        # Linear component of objective function
         c = np.concatenate(
             (np.zeros(2), -self.robot.jacobm(self.robot.q, start=self.robot.links[17]).reshape((self.robot.n - 2,)), np.zeros(6), np.zeros(3))
         )
 
         # Get base to face end-effector - changes rotational movement of the base to correct orientation
-        kε = 0.5
+        k_epsilon = 0.5
         bTe = self.robot.fkine(self.robot.q, include_base=False).A
-        θε = math.atan2(bTe[1, -1], bTe[0, -1])
-        ε = kε * θε
-        c[0] = -ε
+        theta_epsilon = math.atan2(bTe[1, -1], bTe[0, -1])
+        epsilon = k_epsilon * theta_epsilon
+        c[0] = -epsilon
 
-        # The lower and upper bounds on the joint velocity and slack variable
-        lb = -np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
-        ub = np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
+        # The lower and upper bounds on the joint velocity and slack variables
+        lb = -np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(9)]
+        ub = np.r_[self.robot.qdlim[: self.robot.n], 10 * np.ones(9)]
         
-        # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
+        # Solve for the joint velocities qd (this is the first 8 x in the problem. Other 6 are slack variables)
         qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
         
         if qd is None:
@@ -250,8 +255,7 @@ class Controller():
             if etxy > 0.5:
                 qd *= 0.5 / etxy
             
-            # qd = qd / 2 # scaling for physical system
-            qd[:2] /= 2
+            qd[:2] /= 2 # scaling for physical system
             
             if etxy < self.arrived_threshold_xy and etz < self.arrived_threshold_z:
                 self.arrived = True
@@ -271,34 +275,31 @@ class Controller():
         Y = 0.01
 
         # Quadratic component of objective function
-        Q = np.eye(self.robot.n-2 + 6 + 3)
+        Q = np.eye(self.robot.n-2 + 6 + 2)
 
         # Joint velocity component of Q
         Q[: self.robot.n-2, : self.robot.n-2] *= Y
 
         # Slack component of Q
         Q[self.robot.n-2 : self.robot.n-2+6, self.robot.n-2 : self.robot.n-2+6] = (1.0 / etxy) * np.eye(6)
-        Q[self.robot.n-2 + 6 :, self.robot.n-2 + 6 :] =  10 * np.eye(3)
+        Q[self.robot.n-2 + 6 :, self.robot.n-2 + 6 :] =  10 * np.eye(2)
 
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
 
         v[3:] *= 1.3
-        # v[:3] *= 3.0
         
         # The equality contraints - ensure the end effector is moving in the correct path
-        Aeq = np.c_[self.robot.jacobe(self.robot.q)[:,2:], np.eye(6), np.zeros((6,3))] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
+        Aeq = np.c_[self.robot.jacobe(self.robot.q)[:,2:], np.eye(6), np.zeros((6,2))] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
         beq = v.reshape((6,))
 
         # The inequality constraints for joint limit avoidance
-        Ain = np.zeros((self.robot.n-2 + 6 + 3, self.robot.n-2 + 6 + 3))
-        bin = np.zeros(self.robot.n-2 + 6 + 3)
+        Ain = np.zeros((self.robot.n-2 + 6 + 2, self.robot.n-2 + 6 + 2))
+        bin = np.zeros(self.robot.n-2 + 6 + 2)
 
-        # The minimum angle (in radians) in which the joint is allowed to approach
-        # to its limit
+        # The minimum angle (in radians) in which the joint is allowed to approach to its limit
         ps = 0.1
 
-        # The influence angle (in radians) in which the velocity damper
-        # becomes active
+        # The influence angle (in radians) in which the velocity damper becomes active
         pi = 0.9
 
         # Form the joint limit velocity damper
@@ -306,48 +307,43 @@ class Controller():
         Ain[:self.robot.n-2,:self.robot.n-2] = Aintmp[:self.robot.n-2, :self.robot.n-2]
         bin[:self.robot.n-2] = bintmp[:self.robot.n-2]
         
-        current_orientation = sm.base.tr2rpy(self.robot.fkine(self.robot.q).A)
-        
-        
-        end_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, start=self.robot.links[20]).A)[1]
+        current_orientation = sm.base.tr2rpy(self.robot.fkine(self.robot.q, include_base=False).A)
         
         # upper bound inequality constraints on end-effector orientation
-        Ain2 = np.zeros((6, self.robot.n-2 + 6 + 3))
+        Ain2 = np.zeros((6, self.robot.n-2 + 6 + 2))
         
         bin2 = np.full(6, np.inf)
         
         Ain2[:, : self.robot.n-2] = self.robot.jacobe(self.robot.q)[:,2:]
-        Ain2[3:, self.robot.n-2+6 :] = np.eye(3) # slack for soft constraints
+        Ain2[3:5, self.robot.n-2+6 :] = np.eye(2) # slack for soft constraints
         
         bin2[3] = (self.constraints[1] - current_orientation[0])/self.dt
         bin2[4] = (self.constraints[3] - current_orientation[1])/self.dt
-        bin2[5] = (self.constraints[5] - end_yaw)/self.dt
             
         # lower bound inequality constraints on end-effector orientation
-        Ain3 = np.zeros((6, self.robot.n-2 + 6 + 3))
+        Ain3 = np.zeros((6, self.robot.n-2 + 6 + 2))
         bin3 = np.full(6, np.inf)
         
         Ain3[:, : self.robot.n-2] = -self.robot.jacobe(self.robot.q)[:,2:]
-        Ain3[3:, self.robot.n-2+6 :] = np.eye(3) # slack for soft constraints
+        Ain3[3:5, self.robot.n-2+6 :] = np.eye(2) # slack for soft constraints
         
         bin3[3] = -(self.constraints[0] - current_orientation[0])/self.dt
-        bin3[4] = -(self.constraints[2] - current_orientation[1])/self.dt 
-        bin2[5] = -(self.constraints[4] - end_yaw)/self.dt
+        bin3[4] = -(self.constraints[2] - current_orientation[1])/self.dt
         
-        # add all the constraints
+        # Combine the constraints
         Ain = np.vstack([Ain, Ain2, Ain3])
         bin = np.hstack([bin, bin2, bin3])
 
         # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
         c = np.concatenate(
-            (-self.robot.jacobm(self.robot.q, start=self.robot.links[17]).reshape((self.robot.n - 2,)), np.zeros(6), np.zeros(3))
+            (-self.robot.jacobm(self.robot.q, start=self.robot.links[17]).reshape((self.robot.n - 2,)), np.zeros(6), np.zeros(2))
         )
 
         # The lower and upper bounds on the joint velocity and slack variable
-        lb = -np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
-        ub = np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6), 10 * np.ones(3)]
+        lb = -np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6), 10 * np.ones(2)]
+        ub = np.r_[self.robot.qdlim[2: self.robot.n], 10 * np.ones(6), 10 * np.ones(2)]
         
-        # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
+        # Solve for the joint velocities qd (this is the first 8 x in the problem. Other 6 are slack variables)
         qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
         
         if qd is None:
@@ -382,11 +378,9 @@ class Controller():
         # Joint velocity component of Q - favour mobile base DOF when far, and arm when closer
         Q[: 2, : 2] *= Y
         Q[0, 0] *= 1.0 / etxy
-        Q[1, 1] *= 300.0 / etxy
+        Q[1, 1] *= 1.0 / etxy
 
         # Slack component of Q
-        # Q[self.robot.n :, self.robot.n :] = (1.0 / et) * np.eye(6)
-        # servo_gain = 1.5 + 0.75/(np.power(np.e,(7.5 - 5 * self.get_spatial_error())) + 1)
         v, _ = rtb.p_servo(self.robot.fkine(self.robot.q), self.ax_goal.T, 1.5)
 
         v[3:] *= 1.3 # emphasise angular error
@@ -395,69 +389,28 @@ class Controller():
         Aeq = np.c_[self.robot.jacobe(self.robot.q)[:,:2], np.eye(6)] # these slack variables allow for some error, the slack variables will compensate to make the problem feasible
         beq = v.reshape((6,))
 
-        # The inequality constraints for joint limit avoidance
-        Ain = np.zeros((2 + 6, 2  + 6))
-        bin = np.zeros(2  + 6)
-
-        # The minimum angle (in radians) in which the joint is allowed to approach
-        # to its limit
-        ps = 0.1
-
-        # The influence angle (in radians) in which the velocity damper
-        # becomes active
-        pi = 0.9
-
-        # Form the joint limit velocity damper
-        Ain[: 2, : 2], bin[: 2] = self.robot.joint_velocity_damper(ps, pi, 2)
-        
-        # current_orientation = sm.base.tr2rpy(self.robot.fkine(self.robot.q).A)
-        # current_yaw_relative = sm.base.tr2rpy(self.robot.fkine(self.robot.q, include_base=False).A)[2]
-        # end_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, start=self.robot.links[20]).A)
-        # print("end yaw: ", end_yaw)
-        
-        # upper bound inequality constraints on end-effector orientation
-        # Ain2 = np.zeros((6, self.robot.n + 6))
-        # bin2 = np.full(6, np.inf)
-        
-        # Ain2[: self.robot.n, : self.robot.n] = self.robot.jacobe(self.robot.q)
-        
-        # yaw_region = self.constraints[4]
-        # if (abs(current_yaw_relative) < yaw_region*1.5):
-        #     bin2[5] = (yaw_region - current_yaw_relative)/self.dt
-            
-        # # lower bound inequality constraints on end-effector orientation
-        # Ain3 = np.zeros((6, self.robot.n + 6))
-        # bin3 = np.full(6, np.inf)
-        
-        # Ain3[: self.robot.n, : self.robot.n] = -self.robot.jacobe(self.robot.q)
-        
-        # if (abs(current_yaw_relative) < yaw_region*1.5):
-        #     bin3[5] = -(-yaw_region - current_yaw_relative)/self.dt
-        
-        # # add all the constraints
-        # Ain = np.vstack([Ain, Ain2, Ain3])
-        # bin = np.hstack([bin, bin2, bin3])
-
         # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
         c = np.zeros(2 + 6)
 
         # Get base to face target - changes rotational movement of the base to correct orientation
-        kε = 0.05
-    
-        # both yaws in world frame
+        k_epsilon = 0.05        
         base_yaw = sm.base.tr2rpy(self.robot.fkine(self.robot.q, end=self.robot.links[14]).A)[2]
-        target_yaw = np.arctan2(self.ax_goal.T[1,-1], self.ax_goal.T[0,-1])
         
-        θε = base_yaw - target_yaw
-        ε = kε * θε
-        c[0] = -ε
+        base_pos = self.robot.fkine(self.robot.q, end=self.robot.links[14]).A[:3,-1]
+        tpos = self.ax_goal.T[:3,-1]
+        pos_diff = tpos - base_pos
+        yaw_from_robot = np.arctan2(pos_diff[1], pos_diff[0])
+        
+        theta_epsilon = yaw_from_robot - base_yaw
+        epsilon = k_epsilon * theta_epsilon
+        c[0] = epsilon
 
         # The lower and upper bounds on the joint velocity and slack variable
         lb = -np.r_[self.robot.qdlim[:2], 10 * np.ones(6)]
         ub = np.r_[self.robot.qdlim[:2], 10 * np.ones(6)]
         
-        # Solve for the joint velocities dq (this is the first 8 x in the problem. Other 6 are slack variables)
-        qd = qp.solve_qp(Q, c, Ain, bin, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
+        # Solve for the joint velocities qd (this is the first 8 x in the problem. Other 6 are slack variables)
+        qd = qp.solve_qp(Q, c, None, None, Aeq, beq, lb=lb, ub=ub, solver="quadprog")
         
         if qd is None:
             self.failed = True
@@ -468,8 +421,7 @@ class Controller():
             if etxy > 0.5:
                 qd *= 0.5 / etxy
             
-            # qd = qd / 2 # scaling for physical system
-            qd[:2] /= 2
+            qd[:2] /= 2 # scaling for physical system
             
             if etxy < self.arrived_threshold_xy and etz < self.arrived_threshold_z:
                 self.arrived = True
@@ -488,7 +440,6 @@ class Controller():
             return False
     
     def check_collisions(self):
-        # upper_arm = self.robot.links[19]
         self.upper_arm.T = self.robot.fkine(self.robot._q, end=self.robot.links[19]).A * sm.SE3.Rx(np.pi/2) * sm.SE3.Ry(-np.pi/2) * sm.SE3.Ty(0.1762)
         self.zed2.T = self.robot.fkine(self.robot._q, end=self.robot.links[25]).A * sm.SE3(0,0,0.05625) * sm.SE3.Ry(0.025)
         self.gripper.T = self.robot.fkine(self.robot._q, end=self.robot.links[25]).A * sm.SE3(0, -0.12, 0.0105)
@@ -498,26 +449,26 @@ class Controller():
         # perform collision detection
         iscollision = self.robot.links[21].iscollided(self.upper_arm) or self.robot.links[22].iscollided(self.upper_arm) # wrist links with upper arm
         if (iscollision):
-            print("wrist with upper arm")
+            # print("wrist with upper arm")
             self.failed = True
             return True
             
         iscollision |= self.robot.links[19].iscollided(self.zed2) or self.upper_arm.iscollided(self.gripper) # gripper / camera with upper arm
         if (iscollision):
-            print("gripper/camera with upper arm")
+            # print("gripper/camera with upper arm")
             self.failed = True
             return True
             
         iscollision |= self.robot.links[20].iscollided(self.zed2) or self.robot.links[20].iscollided(self.gripper) # gripper / camera with forearm
         if (iscollision):
-            print("gripper / camera with forearm")
+            # print("gripper / camera with forearm")
             self.failed = True
             return True
             
         iscollision |= self.upper_arm.iscollided(self.main_base) or self.upper_arm.iscollided(self.lower_base) or self.robot.links[20].iscollided(self.main_base) or self.robot.links[20].iscollided(self.lower_base) or self.zed2.iscollided(self.main_base) or self.zed2.iscollided(self.lower_base) or self.gripper.iscollided(self.main_base) or self.gripper.iscollided(self.lower_base) # base with other links
         
         if (iscollision):
-            print("base")
+            # print("base")
             self.failed = True
             return True
         

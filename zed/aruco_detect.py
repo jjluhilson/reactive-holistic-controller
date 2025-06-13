@@ -41,11 +41,8 @@ def detect_aruco_with_zed(zed_image, marker_size, camera_params):
     # Get distortion coefficients
     dist_coeffs = np.array(left_cam.disto, dtype=np.float32)  # ZED provides 5 distortion coefficients
     
-    # Convert ZED image to OpenCV format
-    image_cv = zed_image.get_data()
-    
     # Convert to grayscale for marker detection
-    gray_img = cv2.cvtColor(image_cv, cv2.COLOR_BGR2GRAY)
+    gray_img = cv2.cvtColor(zed_image, cv2.COLOR_BGR2GRAY)
     
     # Define the dictionary of ArUco markers we're using
     aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
@@ -73,7 +70,7 @@ def detect_aruco_with_zed(zed_image, marker_size, camera_params):
             corners, marker_size, camera_matrix, dist_coeffs)
         
         # Draw the detected markers and their axes
-        output_img = image_cv.copy()
+        output_img = zed_image.copy()
         for i in range(len(ids)):
             cv2.drawFrameAxes(gray_img, camera_matrix, dist_coeffs, 
                              rvecs[i], tvecs[i], marker_size * 0.5)
@@ -113,12 +110,13 @@ def detection(zed, runtime_parameters, image, camera_params):
     if zed.grab(runtime_parameters) == sl.ERROR_CODE.SUCCESS:
         # Retrieve left image
         zed.retrieve_image(image, sl.VIEW.LEFT)
+        image_net = image.get_data()
         
         # marker_size = 0.075
         marker_size = 0.080
 
         # Detect markers
-        markers = detect_aruco_with_zed(image, marker_size, camera_params)
+        markers = detect_aruco_with_zed(image_net, marker_size, camera_params)
         # print(f"Markers: {markers} \n\n\n")
         if len(markers) > 0:
             # print(markers)
@@ -151,7 +149,7 @@ def main():
     init_params = sl.InitParameters()
     init_params.camera_resolution = sl.RESOLUTION.HD1080
     init_params.camera_fps = 30
-    init_params.depth_mode = sl.DEPTH_MODE.PERFORMANCE
+    init_params.depth_mode = sl.DEPTH_MODE.PERFORMANCE # CHANGE TO NONE
     init_params.coordinate_units = sl.UNIT.METER  # We want units in meters
     
     # Open the camera
