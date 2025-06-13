@@ -149,7 +149,7 @@ def main():
     init_params = sl.InitParameters()
     init_params.camera_resolution = sl.RESOLUTION.HD1080
     init_params.camera_fps = 30
-    init_params.depth_mode = sl.DEPTH_MODE.PERFORMANCE # CHANGE TO NONE
+    init_params.depth_mode = sl.DEPTH_MODE.NONE
     init_params.coordinate_units = sl.UNIT.METER  # We want units in meters
     
     # Open the camera
