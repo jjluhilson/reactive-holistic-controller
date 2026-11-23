@@ -10,7 +10,6 @@ _run_amiga_laptop_if_not_running:
 	@if ! docker ps -a | grep -w amiga_laptop; then $(MAKE) run-amiga-laptop; fi
 
 start-amiga-laptop: _run_amiga_laptop_if_not_running
-	echo ${ROS_IP}
 	docker exec -t amiga_laptop bash -c "source devel/setup.bash"
 
 stop:
