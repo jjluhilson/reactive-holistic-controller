@@ -59,7 +59,7 @@ On the physical robot, the experiment scripts subscribe to ROS topics (for examp
 ├── zed/                     # 3D object localisation with the ZED camera
 ├── docker/Dockerfile        # Minimal image to run the simulation scripts
 ├── Makefile                 # Commands to build and start the Docker container
-├── random-reaching.gif      # Simulation clip shown of the top of this README
+├── random-reaching.gif      # Simulation clip shown at the top of this README
 └── testing/                 # Scripts written during development; not part of the thesis results
 ```
 

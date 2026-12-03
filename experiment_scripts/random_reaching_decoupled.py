@@ -4,15 +4,14 @@ from amiga import AMIGA
 import numpy as np
 import py_trees
 import io
+from output_paths import GRAPHS_DIR
 
 import threading
 import time
 
 from threading import Lock
 
-import roboticstoolbox as rtb
 import spatialgeometry as sg
-import spatialmath as sm
 
 robot = AMIGA()
 
@@ -255,13 +254,15 @@ if __name__ == "__main__":
     dot_graph = py_trees.display.dot_tree(bt.root, with_blackboard_variables=True)
     dot_graph.set_name("my_behavior_tree")
     with io.open(
-        "graphs/random_reaching_decoupled-blackboard.dot", "w", encoding="utf-8"
+        GRAPHS_DIR / "random_reaching_decoupled-blackboard.dot", "w", encoding="utf-8"
     ) as f:
         f.write(dot_graph.to_string())
 
     dot_graph = py_trees.display.dot_tree(bt.root, with_blackboard_variables=False)
     dot_graph.set_name("my_behavior_tree")
-    with io.open("graphs/random_reaching_decoupled.dot", "w", encoding="utf-8") as f:
+    with io.open(
+        GRAPHS_DIR / "random_reaching_decoupled.dot", "w", encoding="utf-8"
+    ) as f:
         f.write(dot_graph.to_string())
 
     print(robot)

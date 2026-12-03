@@ -19,6 +19,7 @@ from geometry_msgs.msg import Twist
 from tf.msg import tfMessage
 
 import io
+from output_paths import GRAPHS_DIR, LOGS_DIR
 
 arrived_lock = threading.Lock()
 send_qd_lock = threading.Lock()
@@ -672,7 +673,11 @@ def get_user_input(blackboard):
 def write_to_log(string):
     global start_time
     current_time = time.time() - start_time
-    with io.open("logs/decoupled-experiments.txt", "a", encoding="utf-8") as f:
+    with io.open(
+        LOGS_DIR / "decoupled-experiments.txt",
+        "a",
+        encoding="utf-8",
+    ) as f:
         f.write(f"{current_time:.4f}: {string}\n")
 
 
@@ -744,14 +749,18 @@ if __name__ == "__main__":
     dot_graph = py_trees.display.dot_tree(bt.root, with_blackboard_variables=True)
     dot_graph.set_name("my_behavior_tree")
     with io.open(
-        "graphs/pick-and-place-physical-decoupled-blackboard.dot", "w", encoding="utf-8"
+        GRAPHS_DIR / "pick-and-place-physical-decoupled-blackboard.dot",
+        "w",
+        encoding="utf-8",
     ) as f:
         f.write(dot_graph.to_string())
 
     dot_graph = py_trees.display.dot_tree(bt.root, with_blackboard_variables=False)
     dot_graph.set_name("my_behavior_tree")
     with io.open(
-        "graphs/pick-and-place-decoupled-physical.dot", "w", encoding="utf-8"
+        GRAPHS_DIR / "pick-and-place-decoupled-physical.dot",
+        "w",
+        encoding="utf-8",
     ) as f:
         f.write(dot_graph.to_string())
 
