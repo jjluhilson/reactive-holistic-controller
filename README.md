@@ -76,6 +76,12 @@ The main control step is `step_robot()`, which regenerates the grasp pose, build
 
 The `AMIGA` class extends the `Robot` class from the Python Robotics Toolbox. It provides the live robot description the QP needs: joint states, joint limits, and the end-effector transform.
 
+### Object localisation
+
+`zed/` contains the project's localisation scripts for the ZED stereoscopic camera. The final approach, implemented in [`aruco_detect.py`](./zed/aruco_detect.py), uses a single lens to estimate 3D ArUco marker positions and publishes them over ROS for the pick-and-place experiments.
+
+Earlier experiments used YOLO with stereo depth for 3D object localisation, but this became unreliable when objects were too close to the camera, as discussed in the thesis. This led to the single-lens ArUco approach. The earlier detection experiments, camera checks, and example captures are described in [`zed/README.md`](./zed/README.md).
+
 ## Experiments
 
 Three experiments follow the protocol of Haviland et al. (2022), so the results are directly comparable. The scripts are in `experiment_scripts/`, with the task logic in each implemented as a behaviour tree; the tree for each experiment is drawn as a graph in `thesis/graphs/`. Output data from the thesis runs is in `logs/`.
@@ -138,4 +144,6 @@ JJ (Jacob) Lu-Hilson, MEng Electronic and Information Engineering, Imperial Coll
 
 ## Licence
 
-This code is shared for reference and portfolio purposes only. It is not released under an open-source licence, and all rights are reserved. Please contact me if you would like to reuse any of it.
+My original code in this repository is shared for reference and portfolio purposes only. It is not released under an open-source licence, and all rights are reserved. Please contact me if you would like to reuse it.
+
+Bundled third-party code and assets retain their respective licences and copyright notices; see the notices in the relevant packages and source files.
