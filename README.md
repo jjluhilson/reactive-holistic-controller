@@ -98,7 +98,7 @@ Experiments 2 and 3 also have a `_decoupled.py` variant (for example `random_rea
 
 ### Moving target behaviour
 
-The moving-target run in the validation experiment does not terminate on its own. The controller commands an end-effector velocity that decreases as the arm approaches its target, so a target moving continuously is followed closely but never reached. The run demonstrates reactive tracking rather than convergence. Stop the script manually once you have seen the behaviour.
+The moving-target run in the validation experiment (option 4) demonstrates reactive tracking rather than convergence. The controller commands an end-effector velocity that decreases as the arm approaches its target, so a target moving continuously is followed closely but never reached. Stop the script manually once you have seen the behaviour; if left running, the trial can eventually time out and be marked as failed.
 
 ### Demo videos
 

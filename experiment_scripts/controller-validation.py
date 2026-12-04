@@ -189,7 +189,7 @@ def control_loop(blackboard):
                 blackboard.set("robot_action", "idle")
         # Move to assigned target
         elif action == "move_to_target":
-            if time.perf_counter() - start_time > 6:
+            if choice == "4" and time.perf_counter() - start_time > 6:
                 controller.ax_goal.v = [0.06, -0.06, 0, 0, 0, 0]
 
             lock.acquire()
