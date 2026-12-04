@@ -3,6 +3,7 @@ from amiga import AMIGA
 
 import numpy as np
 import py_trees
+import argparse
 import io
 from output_paths import GRAPHS_DIR
 
@@ -12,10 +13,6 @@ import time
 from threading import Lock
 
 import spatialgeometry as sg
-
-robot = AMIGA()
-
-controller = Controller(robot, realtime=False, headless=False)
 
 lock = Lock()
 
@@ -59,6 +56,10 @@ class GenerateRandomTarget(py_trees.behaviour.Behaviour):
         # tmp[:3,-1] = [-0.2, -0.2, 2]
         # tmp[:3,-1] = [3, -3, 1]
         controller.ax_goal.T = tmp
+
+        # manually generate grasp pose once per target if not generating dynamically
+        if not controller.dynamic_grasp:
+            controller.generate_grasp_pose()
 
         lock.acquire()
         controller.arrived = False
@@ -239,6 +240,30 @@ def control_loop(blackboard):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Run decoupled random reaching with optional controller ablations."
+    )
+    parser.add_argument(
+        "--no-pose-constraints",
+        action="store_true",
+        help="Disable end-effector pose constraints.",
+    )
+    parser.add_argument(
+        "--static-grasp",
+        action="store_true",
+        help="Generate the grasp pose once per target instead of every control step.",
+    )
+    args = parser.parse_args()
+
+    robot = AMIGA()
+    controller = Controller(
+        robot,
+        realtime=False,
+        headless=False,
+        pose_constraints=not args.no_pose_constraints,
+        dynamic_grasp=not args.static_grasp,
+    )
+
     print("Starting behavior tree and control loop...")
     robot.q[2:] = robot.qr[2:] * 1.2
 
@@ -264,12 +289,5 @@ if __name__ == "__main__":
         GRAPHS_DIR / "random_reaching_decoupled.dot", "w", encoding="utf-8"
     ) as f:
         f.write(dot_graph.to_string())
-
-    print(robot)
-    tmp_ax = sg.Axes(0.1)
-    controller.env.add(tmp_ax)
-
-    # tmp = robot.fkine(robot.q, end=robot.links[20]) * sm.SE3(0.5, 0, 0)
-    # tmp_ax.T = tmp
 
     control_loop(blackboard)

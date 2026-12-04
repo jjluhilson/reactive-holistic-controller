@@ -22,10 +22,10 @@ SuccessIsFailure [label=SuccessIsFailure, shape=ellipse, style=filled, fillcolor
 SuccessIsFailure -> "Robot Ready*";
 "Robot Ready**" [label="Robot Ready**", shape=ellipse, style=filled, fillcolor=gray, fontsize=9, fontcolor=black];
 "Random Reach" -> "Robot Ready**";
-"Robot Reach" -> "/robot_action" [color=blue, constraint=false, weight=0];
 "Robot Ready**" -> "/robot_action" [color=blue, constraint=false, weight=0];
-"Robot Ready*" -> "/robot_action" [color=blue, constraint=false, weight=0];
 "Robot Ready" -> "/robot_action" [color=blue, constraint=false, weight=0];
+"Robot Reach" -> "/robot_action" [color=blue, constraint=false, weight=0];
+"Robot Ready*" -> "/robot_action" [color=blue, constraint=false, weight=0];
 subgraph Blackboard {
 id=Blackboard;
 label=Blackboard;

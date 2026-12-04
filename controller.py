@@ -10,7 +10,8 @@ from pathlib import Path
 from amiga import AMIGA
 
 class Controller():
-    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.65, 0.95, -0.2, 0.2, -0.4, 0.4], realtime=True, headless=False):
+    def __init__(self, robot: AMIGA, dt=0.025, constraints=[0.65, 0.95, -0.2, 0.2, -0.4, 0.4],
+                 realtime=True, headless=False, pose_constraints=True, dynamic_grasp=True):
         
         # Create the Swift environment
         self.env = swift.Swift()
@@ -29,6 +30,8 @@ class Controller():
         
         self.dt = dt
         self.constraints = constraints
+        self.pose_constraints = pose_constraints # determines whether pose constraints are active or not
+        self.dynamic_grasp = dynamic_grasp # determines whether dynamic grasp pose generation is active or not
         self.arrived = False
         self.failed = False
         self.arrived_threshold_xy = 0.05
@@ -156,7 +159,8 @@ class Controller():
     
     def step_robot(self):
         # Update the grasp pose
-        self.generate_grasp_pose()
+        if self.dynamic_grasp:
+            self.generate_grasp_pose()
         
         # Get the spatial error
         etxy, etz = self.get_spatial_error()
@@ -224,8 +228,9 @@ class Controller():
         bin3[5] = -(self.constraints[4] - current_orientation[2])/self.dt
         
         # Combine the inequality constraints
-        Ain = np.vstack([Ain, Ain2, Ain3])
-        bin = np.hstack([bin, bin2, bin3])
+        if self.pose_constraints:
+            Ain = np.vstack([Ain, Ain2, Ain3])
+            bin = np.hstack([bin, bin2, bin3])
 
         # Linear component of objective function
         c = np.concatenate(
@@ -267,7 +272,8 @@ class Controller():
 
     
     def step_robot_no_base(self):
-        self.generate_grasp_pose()
+        if self.dynamic_grasp:
+            self.generate_grasp_pose()
         
         etxy, etz = self.get_spatial_error()
 
@@ -331,8 +337,9 @@ class Controller():
         bin3[4] = -(self.constraints[2] - current_orientation[1])/self.dt
         
         # Combine the constraints
-        Ain = np.vstack([Ain, Ain2, Ain3])
-        bin = np.hstack([bin, bin2, bin3])
+        if self.pose_constraints:
+            Ain = np.vstack([Ain, Ain2, Ain3])
+            bin = np.hstack([bin, bin2, bin3])
 
         # Linear component of objective function: the manipulability Jacobian - cost function uses c^Tx in cost function
         c = np.concatenate(
@@ -365,7 +372,8 @@ class Controller():
         return None
     
     def step_robot_no_arm(self):
-        self.generate_grasp_pose()
+        if self.dynamic_grasp:
+            self.generate_grasp_pose()
         
         etxy, etz = self.get_spatial_error()
 

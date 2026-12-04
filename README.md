@@ -72,6 +72,8 @@ The `Controller` class implements two modes:
 
 The main control step is `step_robot()`, which regenerates the grasp pose, builds and solves the QP, and returns the velocities. The default time step is 0.025 s. The controller checks for self-collision and for solver failure, and reports both through its `failed` flag.
 
+The full controller developed for the thesis is the default. The reduced controller used for the ablation study can be replicated by passing `pose_constraints=False` and/or `dynamic_grasp=False` to `Controller(...)`. Disabling pose constraints removes the added end-effector orientation inequalities. With dynamic grasp generation disabled, make sure to call `generate_grasp_pose()` once after assigning each new target; the controller then retains that orientation throughout the robot's motion. The random-reaching script handles this automatically.
+
 ### Robot model
 
 The `AMIGA` class extends the `Robot` class from the Python Robotics Toolbox. It provides the live robot description the QP needs: joint states, joint limits, and the end-effector transform.
@@ -127,6 +129,15 @@ Then, inside the container, run an experiment script, for example random reachin
 cd src/
 python3 reactive-holistic-controller/experiment_scripts/random_reaching.py
 ```
+
+For the random-reaching ablations, append the relevant arguments to this command:
+
+| Arguments | Controller configuration |
+| --- | --- |
+| None | Full controller (default) |
+| `--no-pose-constraints` | No pose constraints |
+| `--static-grasp` | Grasp pose generated once per target |
+| `--no-pose-constraints --static-grasp` | Both ablations |
 
 The Swift simulator starts and waits for a connection. Open `localhost:52000/?53000` in a web browser and the simulation will load and play. The validation script and the `_decoupled.py` variants run the same way.
 
