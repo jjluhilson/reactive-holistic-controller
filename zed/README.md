@@ -26,7 +26,8 @@ The ROS experiments publish `Float64MultiArray` messages; the final pick-and-pla
 
 The YOLO weights (`yolo11l.pt`, `yolo11n.pt`, and `yolov8m.pt`) remain beside the experimental scripts. They are public pretrained models from Ultralytics ([YOLO11](https://docs.ultralytics.com/models/yolo11/), [YOLOv8](https://docs.ultralytics.com/models/yolov8/)). `yolo11l.pt` is the default; alternatives can be selected with `--weights`. [`output_images/`](./output_images/) contains captured examples from development, including classification failures, close-range stereo results, and ArUco detections.
 
-See below successful YOLO detection and 3D localisation of the lab's teddy bear:
+Example of successful YOLO detection and 3D localisation of the lab’s teddy bear:
+
 ![Successful YOLO detection and 3D localisation of the lab's teddy bear](./output_images/teddy_0_512_true.png)
 
 ## Running
