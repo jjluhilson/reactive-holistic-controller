@@ -86,7 +86,7 @@ Earlier experiments used YOLO with stereo depth for 3D object localisation, but 
 
 ## Experiments
 
-Three experiments follow the protocol of Haviland et al. (2022), so the results are directly comparable. The scripts are in `experiment_scripts/`, with the task logic in each implemented as a behaviour tree; the tree for each experiment is drawn as a graph in `thesis/graphs/`. Output data from the thesis runs is in `logs/`.
+The three experiments adapt the protocol of Haviland et al. (2022). Random reaching uses a 2 m sampling radius; the paper used 4 m, as discussed in the thesis. The smaller radius makes consecutive targets more likely to be close together, encouraging awkward arm configurations and finer transitions while still requiring coordinated base and arm motion. The scripts are in `experiment_scripts/`, with the task logic in each implemented as a behaviour tree; the tree for each experiment is drawn as a graph in `thesis/graphs/`. Output data from the thesis runs is in `logs/`.
 
 | Experiment | Description | Script | Reproducible |
 | --- | --- | --- | --- |

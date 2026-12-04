@@ -2,6 +2,8 @@
 
 Localisation scripts for the project's ZED stereoscopic camera, using Stereolabs' ZED SDK through its `pyzed.sl` Python API. The retained implementations show the approaches explored during development: the ZED SDK's built-in detector, YOLO with stereo depth, and the final single-lens ArUco approach.
 
+The scripts require access to the physical ZED camera and its configured software environment.
+
 ## Final approach
 
 [`aruco_detect.py`](./aruco_detect.py) is the localisation script used for the physical pick-and-place experiments. It uses the left camera image, calibrated camera parameters, and the known marker size to estimate 3D ArUco marker positions. The `DICT_4X4_50` marker dictionary is used with an 80 mm marker size.
@@ -29,18 +31,3 @@ The YOLO weights (`yolo11l.pt`, `yolo11n.pt`, and `yolov8m.pt`) remain beside th
 Example of successful YOLO detection and 3D localisation of the lab’s teddy bear:
 
 ![Successful YOLO detection and 3D localisation of the lab's teddy bear](./output_images/teddy_0_512_true.png)
-
-## Running
-
-The scripts require the physical camera and its configured environment, including the ZED SDK Python bindings and OpenCV. The final ArUco script also requires ROS and OpenCV's ArUco support. From the repository root:
-
-```bash
-python3 zed/aruco_detect.py
-```
-
-The YOLO experiments additionally use Ultralytics/PyTorch. Run them from `zed/experiments/` so their relative model-weight paths resolve. For example, to inspect the direct depth-map approach without ROS:
-
-```bash
-cd zed/experiments
-python3 yolo_depth_localisation.py
-```
