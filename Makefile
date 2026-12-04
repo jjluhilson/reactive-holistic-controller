@@ -29,7 +29,6 @@ run-amiga-laptop: stop
 		--privileged \
 		--network host \
 		--name amiga_laptop \
-		--runtime nvidia \
 		-v $(current_dir):/root/ros_ws/src/reactive-holistic-controller \
 		-v $(current_dir)/amiga_description:/root/ros_ws/src/amiga_description \
 		-t \

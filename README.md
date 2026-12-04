@@ -124,6 +124,8 @@ python3 reactive-holistic-controller/experiment_scripts/random_reaching.py
 
 The Swift simulator starts and waits for a connection. Open `localhost:52000/?53000` in a web browser and the simulation will load and play. The validation script and the `_decoupled.py` variants run the same way.
 
+**Note:** If this is not viewable, please ensure that "Enable host networking" is selected in your Docker setup.
+
 ## Reference
 
 The controller builds on:
