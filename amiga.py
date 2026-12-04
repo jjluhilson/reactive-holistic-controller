@@ -13,7 +13,7 @@ class AMIGA(Robot):
 
     def __init__(self):
         file_path = Path().absolute()
-        
+
         # Read robot description
         links, name, urdf_string, urdf_filepath = self.URDF_read(
             "amiga_description/urdf/amiga.urdf.xacro", file_path
@@ -25,20 +25,19 @@ class AMIGA(Robot):
             manufacturer="PRL",
             urdf_string=urdf_string,
             urdf_filepath=urdf_filepath,
-            gripper_links=links[24]
+            gripper_links=links[24],
         )
-        
+
         # Transform tool from gripper
         self.grippers[0].tool = SE3(0.18, 0, 0)
-        
-        self.qr = np.array([0, 0, np.pi/2, -np.pi/2, np.pi*0.67, -np.pi/6, np.pi/2, 0.8]) # actual ready position
-        self.qdlim = np.array(
-            [1.0, 1.0, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
-        )
+
+        self.qr = np.array(
+            [0, 0, np.pi / 2, -np.pi / 2, np.pi * 0.67, -np.pi / 6, np.pi / 2, 0.8]
+        )  # actual ready position
+        self.qdlim = np.array([1.0, 1.0, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1])
 
         self.addconfiguration("qr", self.qr)
 
 
 if __name__ == "__main__":  # pragma nocover
-
     robot = AMIGA()
