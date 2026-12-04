@@ -88,9 +88,9 @@ Three experiments follow the protocol of Haviland et al. (2022), so the results 
 
 | Experiment | Description | Script | Reproducible |
 | --- | --- | --- | --- |
-| 1. Controller validation | Reach targets placed 4 m in front, to the right, and behind the robot, then track one moving target | `controller-validation.py` | Simulation |
+| 1. Controller validation | Reach targets placed 4 m in front, to the right, and behind the robot, then track one moving target | `controller_validation.py` | Simulation |
 | 2. Random reaching | Reach 1000 random, reachable targets in sequence; includes the ablation study | `random_reaching.py` | Simulation |
-| 3. Pick and place | Search for and pick up a physical object, then place it at a target location | `pick-and-place-physical.py` | Physical robot only |
+| 3. Pick and place | Search for and pick up a physical object, then place it at a target location | `pick_and_place_physical.py` | Physical robot only |
 
 Experiments 1 and 2 can be run in simulation by following [Running the simulation code](#running-the-simulation-code). Random reaching produces the main simulation result in the thesis: 1000/1000 targets reached, compared against the decoupled baselines and the ablation variants.
 
